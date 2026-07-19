@@ -106,7 +106,7 @@ async def process_view_specialty_all(callback: types.CallbackQuery):
                 by_doc[doctor.full_name] = []
             by_doc[doctor.full_name].append(ticket)
             
-        text = f"🩺 **Свободные талоны: {specialty.name}**\n\n"
+        text = f"🩺 <b>Свободные талоны: {specialty.name}</b>\n\n"
         
         doc_names = list(by_doc.keys())
         visible_docs = doc_names[:8]
@@ -130,7 +130,7 @@ async def process_view_specialty_all(callback: types.CallbackQuery):
                 shown += len(chunk)
             
             if len(tickets_list) > 8:
-                text += f"   *(и еще {len(tickets_list) - 8} талонов)*\n"
+                text += f"   <i>(и еще {len(tickets_list) - 8} талонов)</i>\n"
             text += "\n"
             
         if len(doc_names) > 8:
@@ -139,7 +139,7 @@ async def process_view_specialty_all(callback: types.CallbackQuery):
         text += "🔗 Записаться на сайте: http://self.19crp.by:8028/ticket/"
         
         from app.bot.keyboards import get_view_single_doctor_kb
-        await callback.message.edit_text(text, reply_markup=get_view_single_doctor_kb(spec_id))
+        await callback.message.edit_text(text, reply_markup=get_view_single_doctor_kb(spec_id), parse_mode="HTML")
 
 @router.callback_query(F.data.startswith("viewspec_"))
 async def process_view_specialty(callback: types.CallbackQuery):
@@ -185,8 +185,9 @@ async def process_view_specialty(callback: types.CallbackQuery):
             
         from app.bot.keyboards import get_view_doctors_kb
         await callback.message.edit_text(
-            f"🩺 **Направление:** {specialty.name}\n\nВыберите врача для просмотра свободных талонов:",
-            reply_markup=get_view_doctors_kb(spec_id, doctors)
+            f"🩺 <b>Направление:</b> {specialty.name}\n\nВыберите врача для просмотра свободных талонов:",
+            reply_markup=get_view_doctors_kb(spec_id, doctors),
+            parse_mode="HTML"
         )
 
 @router.callback_query(F.data.startswith("viewdoc_"))
@@ -218,9 +219,9 @@ async def process_view_doctor(callback: types.CallbackQuery):
         for t in tickets:
             grouped[t.date.strftime('%d.%m')].append(t.time.strftime('%H:%M'))
             
-        text = f"👨‍⚕️ **Врач:** {doctor.full_name}\n"
-        text += f"🩺 **Направление:** {doctor.specialty.name if doctor.specialty else 'Врач общей практики'}\n\n"
-        text += f"📅 **Свободные талоны ({len(tickets)}):**\n"
+        text = f"👨‍⚕️ <b>Врач:</b> {doctor.full_name}\n"
+        text += f"🩺 <b>Направление:</b> {doctor.specialty.name if doctor.specialty else 'Врач общей практики'}\n\n"
+        text += f"📅 <b>Свободные талоны ({len(tickets)}):</b>\n"
         
         shown = 0
         for date, times in grouped.items():
@@ -231,9 +232,9 @@ async def process_view_doctor(callback: types.CallbackQuery):
             shown += len(chunk)
             
         if len(tickets) > 30:
-            text += f"   *(и еще {len(tickets) - 30} талонов)*\n"
+            text += f"   <i>(и еще {len(tickets) - 30} талонов)</i>\n"
         text += "\n"
         text += "🔗 Записаться на сайте: http://self.19crp.by:8028/ticket/"
         
         from app.bot.keyboards import get_view_single_doctor_kb
-        await callback.message.edit_text(text, reply_markup=get_view_single_doctor_kb(doctor.specialty_id))
+        await callback.message.edit_text(text, reply_markup=get_view_single_doctor_kb(doctor.specialty_id), parse_mode="HTML")
