@@ -60,6 +60,7 @@ class Ticket(Base):
     __tablename__ = "tickets"
     __table_args__ = (
         Index("ix_ticket_doctor_status", "doctor_id", "status"),
+        Index("ix_tickets_date_time_id", "date", "time", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

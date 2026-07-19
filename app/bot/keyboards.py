@@ -1,5 +1,7 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from datetime import date, timedelta
+from app.bot.callbacks import TalonListCB
 
 def get_sources_kb(sources) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
@@ -71,9 +73,73 @@ def get_view_doctors_kb(specialty_id, doctors) -> InlineKeyboardMarkup:
     builder.adjust(1)
     return builder.as_markup()
 
-def get_view_single_doctor_kb(specialty_id) -> InlineKeyboardMarkup:
+def append_pagination(builder: InlineKeyboardBuilder, current_offset: int, limit: int, total_count: int, doc_id: int = None, spec_id: int = None, filter_date: date = None):
+    nav_buttons = []
+    encoded_date = TalonListCB.encode_date(filter_date) if filter_date else None
+    
+    if current_offset > 0:
+        prev_offset = max(0, current_offset - limit)
+        nav_buttons.append(InlineKeyboardButton(
+            text="⬅️ Назад", 
+            callback_data=TalonListCB(a="p", o=prev_offset, l=limit, d=encoded_date, doc=doc_id, spec=spec_id).pack()
+        ))
+        
+    current_page = (current_offset // limit) + 1
+    total_pages = ((total_count - 1) // limit) + 1 if total_count > 0 else 1
+    
+    nav_buttons.append(InlineKeyboardButton(text=f"{current_page} / {total_pages}", callback_data="ignore"))
+    
+    if current_offset + limit < total_count:
+        next_offset = current_offset + limit
+        nav_buttons.append(InlineKeyboardButton(
+            text="Вперед ➡️", 
+            callback_data=TalonListCB(a="n", o=next_offset, l=limit, d=encoded_date, doc=doc_id, spec=spec_id).pack()
+        ))
+        
+    if nav_buttons:
+        builder.row(*nav_buttons)
+
+def get_view_single_doctor_kb(specialty_id: int, current_offset: int, limit: int, total_count: int, doc_id: int = None, spec_id: int = None, filter_date: date = None) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="🔙 К выбору врачей", callback_data=f"viewspec_{specialty_id}")
-    builder.button(text="🔙 К выбору направлений", callback_data="viewspec_back")
-    builder.adjust(1)
+    
+    encoded_date = TalonListCB.encode_date(filter_date) if filter_date else None
+    builder.button(
+        text="📅 Фильтр по датам", 
+        callback_data=f"filter_menu_{doc_id or 0}_{spec_id or 0}"
+    )
+    
+    append_pagination(builder, current_offset, limit, total_count, doc_id, spec_id, filter_date)
+    
+    builder.row(InlineKeyboardButton(text="🔙 К выбору врачей", callback_data=f"viewspec_{specialty_id}"))
+    builder.row(InlineKeyboardButton(text="🔙 К выбору направлений", callback_data="viewspec_back"))
+    
+    return builder.as_markup()
+
+def get_date_filter_kb(doc_id: int = None, spec_id: int = None) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    today = date.today()
+    next_week = today + timedelta(days=(7 - today.weekday()))
+    
+    enc_today = TalonListCB.encode_date(today)
+    enc_next_week = TalonListCB.encode_date(next_week)
+    
+    builder.button(
+        text="Эта неделя", 
+        callback_data=TalonListCB(a="f", o=0, l=20, d=enc_today, doc=doc_id, spec=spec_id).pack()
+    )
+    builder.button(
+        text="Следующая неделя", 
+        callback_data=TalonListCB(a="f", o=0, l=20, d=enc_next_week, doc=doc_id, spec=spec_id).pack()
+    )
+    builder.row(InlineKeyboardButton(
+        text="❌ Сбросить фильтр", 
+        callback_data=TalonListCB(a="c", o=0, l=20, doc=doc_id, spec=spec_id).pack()
+    ))
+    
+    # Back button to regular view
+    builder.row(InlineKeyboardButton(
+        text="🔙 Вернуться к талонам",
+        callback_data=TalonListCB(a="c", o=0, l=20, doc=doc_id, spec=spec_id).pack()
+    ))
+    
     return builder.as_markup()
