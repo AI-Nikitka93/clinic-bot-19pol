@@ -104,19 +104,33 @@ async def process_view_specialty_all(callback: types.CallbackQuery):
         for ticket, doctor in rows:
             if doctor.full_name not in by_doc:
                 by_doc[doctor.full_name] = []
-            by_doc[doctor.full_name].append(f"{ticket.date.strftime('%d.%m')} в {ticket.time.strftime('%H:%M')}")
+            by_doc[doctor.full_name].append(ticket)
             
         text = f"🩺 **Свободные талоны: {specialty.name}**\n\n"
         
         doc_names = list(by_doc.keys())
         visible_docs = doc_names[:8]
         
+        from collections import defaultdict
+        
         for doc_name in visible_docs:
-            slots = by_doc[doc_name]
+            tickets_list = by_doc[doc_name]
             text += f"👨‍⚕️ {doc_name}:\n"
-            text += f"   Талоны: {', '.join(slots[:5])}\n"
-            if len(slots) > 5:
-                text += f"   (и еще {len(slots) - 5} талонов)\n"
+            
+            grouped = defaultdict(list)
+            for t in tickets_list:
+                grouped[t.date.strftime('%d.%m')].append(t.time.strftime('%H:%M'))
+                
+            shown = 0
+            for date, times in grouped.items():
+                if shown >= 8:
+                    break
+                chunk = times[:8 - shown]
+                text += f"   ▪️ {date}: {', '.join(chunk)}\n"
+                shown += len(chunk)
+            
+            if len(tickets_list) > 8:
+                text += f"   *(и еще {len(tickets_list) - 8} талонов)*\n"
             text += "\n"
             
         if len(doc_names) > 8:
@@ -199,14 +213,25 @@ async def process_view_doctor(callback: types.CallbackQuery):
             await callback.message.edit_text(f"У врача {doctor.full_name} больше нет свободных талонов.")
             return
             
-        slots = [f"{t.date.strftime('%d.%m')} в {t.time.strftime('%H:%M')}" for t in tickets]
-        
+        from collections import defaultdict
+        grouped = defaultdict(list)
+        for t in tickets:
+            grouped[t.date.strftime('%d.%m')].append(t.time.strftime('%H:%M'))
+            
         text = f"👨‍⚕️ **Врач:** {doctor.full_name}\n"
         text += f"🩺 **Направление:** {doctor.specialty.name if doctor.specialty else 'Врач общей практики'}\n\n"
-        text += f"📅 **Свободные талоны ({len(slots)}):**\n"
-        text += f"   {', '.join(slots[:20])}\n"
-        if len(slots) > 20:
-            text += f"   (и еще {len(slots) - 20} талонов)\n"
+        text += f"📅 **Свободные талоны ({len(tickets)}):**\n"
+        
+        shown = 0
+        for date, times in grouped.items():
+            if shown >= 30:
+                break
+            chunk = times[:30 - shown]
+            text += f"   ▪️ {date}: {', '.join(chunk)}\n"
+            shown += len(chunk)
+            
+        if len(tickets) > 30:
+            text += f"   *(и еще {len(tickets) - 30} талонов)*\n"
         text += "\n"
         text += "🔗 Записаться на сайте: http://self.19crp.by:8028/ticket/"
         
