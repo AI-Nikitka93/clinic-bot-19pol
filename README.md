@@ -5,7 +5,7 @@
   [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](#)
   [![Vercel Serverless](https://img.shields.io/badge/Vercel-Serverless-black?style=flat&logo=vercel)](#)
   [![Telegram Bot](https://img.shields.io/badge/Aiogram-Telegram-2CA5E0?style=flat&logo=telegram)](#)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+  [![License: Copyright](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
 </div>
 
 ## 💡 Why This Exists?
@@ -89,4 +89,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and guidelines.
 If you discover any security vulnerabilities, please refer to our [Security Policy](SECURITY.md).
 
 ## 📄 License
-This project is open-sourced under the [MIT License](LICENSE).
+Copyright (c) 2026 AI-Nikitka93. **All Rights Reserved.**
+This project is NOT open-source. You may not copy, modify, or distribute this code without explicit permission.
