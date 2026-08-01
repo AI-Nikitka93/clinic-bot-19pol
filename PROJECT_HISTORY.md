@@ -27,3 +27,9 @@
 - Files: architecture_spec.md (in artifacts).
 - Verification: Formulated, cross-checked with subagent logs and web searches.
 - Status: DONE.
+
+### 2026-08-01 15:44:00 +03:00 — GitHub Repository Packaging & P-GITHUB Compliance
+- Changed: Overhauled README.md as a proper landing page with clear hero block, motivation (personal project for clinic tickets), and serverless architecture details. Added community health files: LICENSE (MIT), CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, and Issue/PR templates.
+- Files: README.md, LICENSE, CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, .github/ISSUE_TEMPLATE/bug.yml, .github/ISSUE_TEMPLATE/feature.yml, .github/PULL_REQUEST_TEMPLATE.md, PROJECT_HISTORY.md.
+- Verification: File creation verified locally.
+- Status: DONE.

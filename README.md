@@ -1,48 +1,92 @@
-# Clinic Ticket Monitoring System
+<div align="center">
+  <h1>🏥 Clinic Ticket Monitor</h1>
+  <p><strong>Telegram bot & scraper for monitoring clinic appointments and getting notified instantly.</strong></p>
+  
+  [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](#)
+  [![Vercel Serverless](https://img.shields.io/badge/Vercel-Serverless-black?style=flat&logo=vercel)](#)
+  [![Telegram Bot](https://img.shields.io/badge/Aiogram-Telegram-2CA5E0?style=flat&logo=telegram)](#)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+</div>
 
-## Architecture Description
-This project is a microservices-based monitoring system for tracking ticket availability at clinics.
-It consists of:
-1. **API Service** (FastAPI + SQLAdmin): Admin dashboard for monitoring users, tickets, and system health.
-2. **Scraper Service**: A background worker that polls the target clinic site for tickets and calculates differences (diffs).
-3. **Telegram Bot Service** (Aiogram 3.x): Handles user registration, subscriptions for specific specialties/doctors, and receives updates from the system when new tickets appear.
-4. **PostgreSQL**: Primary data store for users, subscriptions, doctors, and history logs.
-5. **Redis**: Cache to store old scraping states, facilitating fast diffing to find newly available tickets.
+## 💡 Why This Exists?
+I originally built this project **for myself** because I was tired of manually checking my local clinic's website for available tickets (талоны) to see specific doctors. This bot automates the scraping process and sends instant Telegram push notifications the moment a new ticket becomes available.
 
-## Serverless Architecture Setup
-We have migrated to a serverless architecture using Vercel, Neon DB, Upstash Redis, and GitHub Actions.
+It's designed to be lightweight, robust, and runs entirely on modern serverless infrastructure.
 
-### 1. Database (Neon)
-- Create a PostgreSQL database on Neon.
-- Get your `DATABASE_URL` connection string.
+---
 
-### 2. Redis (Upstash)
-- Create a Redis database on Upstash.
-- Get your `REDIS_URL` connection string (make sure it starts with `redis://` or `rediss://`).
+## 🏗 Architecture & Tech Stack
 
-### 3. API and Bot (Vercel)
-- Import your repository to Vercel.
-- The project includes a `vercel.json` file for routing.
-- Set the following Environment Variables in your Vercel Project Settings:
-  - `DATABASE_URL`: Your Neon database URL.
-  - `REDIS_URL`: Your Upstash Redis URL.
-  - `BOT_TOKEN`: Your Telegram Bot token from BotFather.
-- Deploy the project. The API Admin Panel will be available at `/admin` and the bot will be served via webhooks.
+This project is a microservices-based monitoring system designed for high availability and zero maintenance overhead:
 
-### 4. Scraper (GitHub Actions)
-- The scraper runs as a scheduled background job using GitHub Actions.
-- Go to your repository settings -> Secrets and variables -> Actions.
-- Add the following Repository Secrets:
-  - `DATABASE_URL`
-  - `REDIS_URL`
-  - `BOT_TOKEN`
-- The scraper will automatically run every 5 minutes based on `.github/workflows/scraper.yml`. You can also trigger it manually from the Actions tab.
+- **API & Admin Panel**: FastAPI + SQLAdmin, hosted on **Vercel Serverless Functions**.
+- **Telegram Bot**: Aiogram 3.x, running via Webhooks on Vercel.
+- **Scraper Service**: Background worker powered by **GitHub Actions** (runs every 5 mins).
+- **Database**: PostgreSQL (hosted on **Neon**) for users, subscriptions, doctors, and history logs.
+- **Cache**: Redis (hosted on **Upstash**) for state comparison and fast diffing to find new tickets.
 
-## Admin Panel
-Once the application is running on Vercel, the FastAPI server exposes an Admin Panel.
-- URL: `https://<your-vercel-domain>/admin`
-- It provides a web interface to inspect Users, Sources, Specialties, Doctors, Tickets, Subscriptions, and History Logs.
+---
 
-## Telegram Bot
-- Users can text the bot (`/start`) to register.
-- Users can subscribe to doctors or specialties to receive immediate push notifications when new tickets become available.
+## 🚀 Quickstart (Serverless Deployment)
+
+The fastest way to run this is using the pre-configured Vercel + GitHub Actions setup.
+
+### 1. Database & Cache Setup
+1. Create a PostgreSQL database on [Neon](https://neon.tech/) and copy your `DATABASE_URL`.
+2. Create a Redis database on [Upstash](https://upstash.com/) and copy your `REDIS_URL`.
+
+### 2. Deploy API & Bot (Vercel)
+1. Fork or clone this repository.
+2. Import the project into Vercel.
+3. In Vercel **Environment Variables**, add:
+   - `DATABASE_URL` (Neon DB URL)
+   - `REDIS_URL` (Upstash Redis URL)
+   - `BOT_TOKEN` (Telegram Bot token from [@BotFather](https://t.me/botfather))
+4. Deploy! The Admin Panel will be available at `https://<your-vercel-domain>/admin`.
+
+### 3. Setup Scraper (GitHub Actions)
+1. Go to your GitHub repository -> **Settings** -> **Secrets and variables** -> **Actions**.
+2. Add the following **Repository Secrets**:
+   - `DATABASE_URL`
+   - `REDIS_URL`
+   - `BOT_TOKEN`
+3. The scraper will run automatically every 5 minutes. You can also trigger it manually in the **Actions** tab.
+
+---
+
+## 🛠 Local Development
+
+```bash
+# Clone the repo
+git clone https://github.com/AI-Nikitka93/clinic-bot-19pol.git
+cd clinic-bot-19pol
+
+# Create virtual environment and install dependencies
+python -m venv .venv
+# On Windows: .venv\Scripts\activate
+# On Linux/Mac: source .venv/bin/activate
+pip install -r requirements.txt
+
+# Or if using uv:
+# uv sync
+
+# Copy env example and configure it
+cp .env.example .env
+
+# Run the API server locally
+uvicorn app.main:app --reload
+```
+
+---
+
+## 🤝 Contributing
+Found a bug or want to improve the scraper? PRs are welcome! 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and guidelines.
+
+---
+
+## 🛡️ Security
+If you discover any security vulnerabilities, please refer to our [Security Policy](SECURITY.md).
+
+## 📄 License
+This project is open-sourced under the [MIT License](LICENSE).
