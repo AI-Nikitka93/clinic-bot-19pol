@@ -7,6 +7,8 @@
   [![Vercel Serverless](https://img.shields.io/badge/Vercel-Serverless-black?style=flat&logo=vercel)](#)
   [![Telegram Bot](https://img.shields.io/badge/Aiogram-Telegram-2CA5E0?style=flat&logo=telegram)](#)
   [![License: Copyright](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
+
+  <h3>🤖 <a href="https://t.me/YOUR_BOT_USERNAME_HERE">Запустить бота</a></h3>
 </div>
 
 ## 💡 Для чего это нужно?
