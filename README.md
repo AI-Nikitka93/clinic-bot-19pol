@@ -1,4 +1,5 @@
 <div align="center">
+  <p><strong>[English](README.md) | [Русский](README.ru.md)</strong></p>
   <h1>🏥 Clinic Ticket Monitor</h1>
   <p><strong>Telegram bot & scraper for monitoring clinic appointments and getting notified instantly.</strong></p>
   
@@ -9,7 +10,7 @@
 </div>
 
 ## 💡 Why This Exists?
-I originally built this project **for myself** because I was tired of manually checking my local clinic's website for available tickets (талоны) to see specific doctors. This bot automates the scraping process and sends instant Telegram push notifications the moment a new ticket becomes available.
+I originally built this project **for myself** because I was tired of manually checking the website of the **19th Central District Polyclinic of Minsk** (УЗ "19-я центральная районная поликлиника г. Минска") for available tickets (талоны) to see specific doctors. This bot automates the scraping process and sends instant Telegram push notifications the moment a new ticket becomes available.
 
 It's designed to be lightweight, robust, and runs entirely on modern serverless infrastructure.
 
