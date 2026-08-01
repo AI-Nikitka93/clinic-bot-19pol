@@ -1,5 +1,7 @@
+<div align="right">
+  <a href="README.md">🇺🇸 English</a> | <strong>🇷🇺 Русский</strong>
+</div>
 <div align="center">
-  <p><strong>[English](README.md) | [Русский](README.ru.md)</strong></p>
   <h1>🏥 Мониторинг Талонов в Поликлинику</h1>
   <p><strong>Telegram-бот и парсер для отслеживания талонов к врачам с мгновенными уведомлениями.</strong></p>
   

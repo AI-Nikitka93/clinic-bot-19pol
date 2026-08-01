@@ -1,5 +1,7 @@
+<div align="right">
+  <strong>🇺🇸 English</strong> | <a href="README.ru.md">🇷🇺 Русский</a>
+</div>
 <div align="center">
-  <p><strong>[English](README.md) | [Русский](README.ru.md)</strong></p>
   <h1>🏥 Clinic Ticket Monitor</h1>
   <p><strong>Telegram bot & scraper for monitoring clinic appointments and getting notified instantly.</strong></p>
   
