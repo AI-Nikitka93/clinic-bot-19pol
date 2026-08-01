@@ -12,7 +12,7 @@
 </div>
 
 ## 💡 Why This Exists?
-I originally built this project **for myself** because I was tired of manually checking the website of the **19th Central District Polyclinic of Minsk** (УЗ "19-я центральная районная поликлиника г. Минска") for available tickets (талоны) to see specific doctors. This bot automates the scraping process and sends instant Telegram push notifications the moment a new ticket becomes available.
+I originally built this project **for myself** because I was tired of manually checking the website of the **19th Central District Polyclinic of Minsk** (УЗ «19-я центральная районная поликлиника Первомайского района г. Минска») for available tickets (талоны) to see specific doctors. This bot automates the scraping process and sends instant Telegram push notifications the moment a new ticket becomes available.
 
 It's designed to be lightweight, robust, and runs entirely on modern serverless infrastructure.
 
@@ -75,6 +75,9 @@ pip install -r requirements.txt
 
 # Copy env example and configure it
 cp .env.example .env
+
+# Run database migrations
+alembic upgrade head
 
 # Run the API server locally
 uvicorn app.main:app --reload

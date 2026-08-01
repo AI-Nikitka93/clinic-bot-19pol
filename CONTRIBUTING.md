@@ -18,6 +18,11 @@ First off, thanks for taking the time to contribute! This project was originally
 4. Install dependencies: `pip install -r requirements.txt` (or use `uv sync`)
 5. Copy `.env.example` to `.env` and fill in your details (database, redis, bot token).
 
+## Testing
+This project uses `pytest` for testing. You can find the test suite in the `tests/` directory.
+1. Make sure you have installed development dependencies (like `pytest` and `pytest-asyncio` if applicable).
+2. Run tests: `pytest tests/`
+
 ## Submitting Issues
 - **Bugs:** Use the Bug Report issue template. Provide clear steps to reproduce and system logs.
 - **Features:** Use the Feature Request template. Explain *why* the feature is needed.

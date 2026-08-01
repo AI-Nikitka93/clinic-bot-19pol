@@ -76,6 +76,9 @@ pip install -r requirements.txt
 # Скопировать шаблон env и заполнить его
 cp .env.example .env
 
+# Применить миграции базы данных
+alembic upgrade head
+
 # Запустить API сервер локально
 uvicorn app.main:app --reload
 ```
