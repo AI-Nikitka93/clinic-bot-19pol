@@ -59,39 +59,6 @@ The fastest way to run this is using the pre-configured Vercel + GitHub Actions 
 
 ---
 
-## 🛠 Local Development
-
-```bash
-# Clone the repo
-git clone https://github.com/AI-Nikitka93/clinic-bot-19pol.git
-cd clinic-bot-19pol
-
-# Create virtual environment and install dependencies
-python -m venv .venv
-# On Windows: .venv\Scripts\activate
-# On Linux/Mac: source .venv/bin/activate
-pip install -r requirements.txt
-
-# Or if using uv:
-# uv sync
-
-# Copy env example and configure it
-cp .env.example .env
-
-# Run database migrations
-alembic upgrade head
-
-# Run the API server locally
-uvicorn app.main:app --reload
-```
-
----
-
-## 🤝 Contributing
-Found a bug or want to improve the scraper? PRs are welcome! 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and guidelines.
-
----
 
 ## 🛡️ Security
 If you discover any security vulnerabilities, please refer to our [Security Policy](SECURITY.md).

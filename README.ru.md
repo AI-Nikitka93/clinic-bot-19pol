@@ -59,39 +59,6 @@
 
 ---
 
-## 🛠 Локальная Разработка
-
-```bash
-# Клонировать репозиторий
-git clone https://github.com/AI-Nikitka93/clinic-bot-19pol.git
-cd clinic-bot-19pol
-
-# Создать виртуальное окружение и установить зависимости
-python -m venv .venv
-# Для Windows: .venv\Scripts\activate
-# Для Linux/Mac: source .venv/bin/activate
-pip install -r requirements.txt
-
-# Или, если используете uv:
-# uv sync
-
-# Скопировать шаблон env и заполнить его
-cp .env.example .env
-
-# Применить миграции базы данных
-alembic upgrade head
-
-# Запустить API сервер локально
-uvicorn app.main:app --reload
-```
-
----
-
-## 🤝 Вклад в проект
-Нашли баг или хотите улучшить парсер? Открывайте Pull Request! 
-Инструкции по разработке и настройке смотрите в [CONTRIBUTING.md](CONTRIBUTING.md).
-
----
 
 ## 🛡️ Безопасность
 Информацию об уязвимостях и защите смотрите в нашей [Политике Безопасности](SECURITY.md).
