@@ -176,13 +176,13 @@ Task 2.3: Движок дифференциации состояний и син
 Task 2.4: Мульти-облачный контур высокой доступности (Cloud HA & Monitoring)
 [ ] T046 [P0] Валидировать конфигурацию деплоя фонового демона в Amvera (amvera.yml) с проверкой сборки из единого Dockerfile.
     Closure: Конфигурация amvera.yml корректно запускает python -m app.scraper.tasks_loop; evidence: verified deployment manifest.
-[ ] T047 [P0] Настроить резервный запуск сбора через GitHub Actions Workflow (.github/workflows/scraper.yml) по расписанию cron '*/5 * * * *' и workflow_dispatch.
+[x] T047 [P0] Настроить резервный запуск сбора через GitHub Actions Workflow (.github/workflows/scraper.yml) по расписанию cron '*/5 * * * *' и workflow_dispatch.
     Closure: Ручной и автоматический запуск workflow отрабатывает без синтаксических ошибок в пайплайне; evidence: verified GitHub Actions workflow file.
-[ ] T048 [P0] Обеспечить защищенный эндпоинт внешнего триггера сбора /api/cron/scrape с авторизацией по ключу CRON_SECRET для интеграции с внешними планировщиками.
+[x] T048 [P0] Обеспечить защищенный эндпоинт внешнего триггера сбора /api/cron/scrape с авторизацией по ключу CRON_SECRET для интеграции с внешними планировщиками.
     Closure: Неавторизованный запрос возвращает 401 Unauthorized, валидный ключ инициирует фоновую задачу; evidence: test evidence эндпоинта /api/cron/scrape.
 [ ] T049 [P1] Реализовать распределенный мьютекс (distributed lock) в Redis для предотвращения конкурентного одновременного сбора из Amvera и GitHub Actions.
     Closure: При активности одного воркера второй корректно ожидает освобождения блокировки без дублирования нагрузки; evidence: distributed lock implementation & test.
-[ ] T050 [P1] Настроить периодический подогрев serverless-контура Vercel через curl -s -I /health для минимизации задержек холодного старта.
+[x] T050 [P1] Настроить периодический подогрев serverless-контура Vercel через curl -s -I /health для минимизации задержек холодного старта.
     Closure: Эндпоинт /health успешно отвечает на запросы HEAD и GET без выделения тяжелых ресурсов; evidence: health check test evidence.
 [ ] T051 [P1] Интегрировать в панель SQLAdmin сводную информацию о статусе последнего сбора расписания, числе талонов и ошибках источников.
     Closure: Администратор видит актуальный таймстемп последней успешной синхронизации на дашборде; evidence: verified admin dashboard template.
