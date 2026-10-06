@@ -2,7 +2,7 @@ import httpx
 import asyncio
 from bs4 import BeautifulSoup
 import logging
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional, Set
 from urllib.parse import urljoin, parse_qs, urlparse
 
 logger = logging.getLogger(__name__)
@@ -171,9 +171,36 @@ async def fetch_free_proxies() -> List[str]:
             
     return list(set(proxies))
 
-async def scrape_all_tickets(use_proxy_fallback: bool = False) -> Dict[str, Any]:
+async def scrape_all_tickets(
+    target_doctor_ids: Optional[Set[str]] = None,
+    use_proxy_fallback: bool = False,
+    selective: bool = False
+) -> Dict[str, Any]:
     state = {}
     sem = asyncio.Semaphore(5)  # Limit concurrent requests to prevent clinic website block
+
+    if selective and target_doctor_ids is None:
+        try:
+            from app.core.database import AsyncSessionLocal
+            from app.models.models import Subscription, Doctor
+            from sqlalchemy import select
+            async with AsyncSessionLocal() as session:
+                stmt = select(Subscription.doctor_id).distinct()
+                active_doc_ids = set((await session.scalars(stmt)).all()) - {None}
+
+                spec_stmt = select(Subscription.specialty_id).where(Subscription.doctor_id.is_(None)).distinct()
+                active_spec_ids = set((await session.scalars(spec_stmt)).all()) - {None}
+
+                doc_ext_ids = set()
+                if active_doc_ids:
+                    doc_ext_ids.update((await session.scalars(select(Doctor.external_id).where(Doctor.id.in_(active_doc_ids)))).all())
+                if active_spec_ids:
+                    doc_ext_ids.update((await session.scalars(select(Doctor.external_id).where(Doctor.specialty_id.in_(active_spec_ids)))).all())
+                target_doctor_ids = doc_ext_ids
+        except Exception as e:
+            logger.warning(f"Could not load selective target doctor IDs in parser: {e}")
+
+    target_ids_set = {str(did) for did in target_doctor_ids} if target_doctor_ids is not None else None
     
     proxies_to_try = [None]
     if use_proxy_fallback:
@@ -211,6 +238,8 @@ async def scrape_all_tickets(use_proxy_fallback: bool = False) -> Dict[str, Any]
                     try:
                         docs = await get_doctors_for_specialty(client, spec["url"])
                         for doc in docs:
+                            if target_ids_set is not None and str(doc["id"]) not in target_ids_set:
+                                continue
                             tasks.append(fetch_doctor_tickets(spec["name"], doc))
                     except Exception as e:
                         logger.error(f"Error fetching doctors for specialty {spec['name']}: {e}")

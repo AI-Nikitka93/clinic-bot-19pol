@@ -18,6 +18,10 @@ async def set_webhook():
     if settings.WEBHOOK_URL:
         # Assuming WEBHOOK_URL is the base URL like https://myapp.vercel.app
         url = f"{settings.WEBHOOK_URL.rstrip('/')}/api/webhook"
-        await bot.set_webhook(url)
+        secret = settings.WEBHOOK_SECRET if (settings.WEBHOOK_SECRET and settings.WEBHOOK_SECRET != "change_me") else None
+        if secret:
+            await bot.set_webhook(url, secret_token=secret)
+        else:
+            await bot.set_webhook(url)
         logger.info(f"Webhook set to {url}")
 

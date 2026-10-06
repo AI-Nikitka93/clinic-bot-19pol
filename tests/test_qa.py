@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 from unittest.mock import AsyncMock, patch, MagicMock
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy import NullPool
+from sqlalchemy.pool import StaticPool
 
 # Import the app and modules to test
 from app.api.main import app as fastapi_app
@@ -15,7 +15,7 @@ from app.scraper.parser import get_specialties, get_doctors_for_specialty, get_t
 from app.models.models import Base, User, Source, Specialty, Doctor, Subscription, Ticket
 
 # Setup in-memory sqlite engine for testing
-test_engine = create_async_engine("sqlite+aiosqlite:///test.db", poolclass=NullPool)
+test_engine = create_async_engine("sqlite+aiosqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestSessionLocal = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
 
 @pytest_asyncio.fixture
@@ -75,9 +75,13 @@ async def test_get_tickets_pagination_and_date():
     </body></html>
     """
     with respx.mock:
-        # Mock offset 0 and 1
+        # Mock offset 0 to 4
         respx.get("http://test.com/doc?Offset=0").mock(return_value=httpx.Response(200, text=html_offset0))
         respx.get("http://test.com/doc?Offset=1").mock(return_value=httpx.Response(200, text=html_offset1))
+        empty_html = "<html><body></body></html>"
+        respx.get("http://test.com/doc?Offset=2").mock(return_value=httpx.Response(200, text=empty_html))
+        respx.get("http://test.com/doc?Offset=3").mock(return_value=httpx.Response(200, text=empty_html))
+        respx.get("http://test.com/doc?Offset=4").mock(return_value=httpx.Response(200, text=empty_html))
         async with httpx.AsyncClient() as client:
             tickets = await get_tickets_for_doctor(client, "http://test.com/doc")
             assert len(tickets) == 2
@@ -147,4 +151,101 @@ async def test_idor_del_subscription(db_session):
     
     # Verify subscription WAS deleted
     assert mock_cb.answer.call_args[0][0] == "Подписка удалена"
+
+# --- 4. Selective Polling Tests ---
+from app.scraper.tasks import run_single_scrape
+from app.scraper.parser import scrape_all_tickets
+import re
+
+@pytest.mark.asyncio
+@patch('app.core.database.AsyncSessionLocal', new=TestSessionLocal)
+@patch('app.scraper.tasks.AsyncSessionLocal', new=TestSessionLocal)
+@patch('app.scraper.tasks.settings.REDIS_URL', new=None)
+@patch('app.scraper.tasks.settings.BOT_TOKEN', new=None)
+async def test_smart_selective_polling_filters_doctors(db_session):
+    # 1. Create User, Source, Specialty, Doctors (Doctor 1 external_id="101", Doctor 2 external_id="202")
+    user = User(telegram_id=999888, username="test_patient")
+    source = Source(name="19-я поликлиника", base_url="http://self.19crp.by:8028/ticket/")
+    db_session.add_all([user, source])
+    await db_session.commit()
+    await db_session.refresh(user)
+    await db_session.refresh(source)
+
+    specialty = Specialty(source_id=source.id, external_id="1", name="Терапевт")
+    db_session.add(specialty)
+    await db_session.commit()
+    await db_session.refresh(specialty)
+
+    doc1 = Doctor(specialty_id=specialty.id, external_id="101", full_name="Иванов И.И.")
+    doc2 = Doctor(specialty_id=specialty.id, external_id="202", full_name="Петров П.П.")
+    db_session.add_all([doc1, doc2])
+    await db_session.commit()
+    await db_session.refresh(doc1)
+    await db_session.refresh(doc2)
+
+    # 2. Subscription for Doctor 1 (external_id "101") only
+    sub = Subscription(
+        user_id=user.id,
+        source_id=source.id,
+        specialty_id=specialty.id,
+        doctor_id=doc1.id,
+    )
+    db_session.add(sub)
+    await db_session.commit()
+
+    # 3. Verification A: Mock parser scrape_all_tickets to verify targeted external IDs
+    with patch("app.scraper.tasks.scrape_all_tickets", new_callable=AsyncMock) as mock_scrape:
+        mock_scrape.return_value = {}
+        await run_single_scrape(selective=True)
+
+        assert mock_scrape.called
+        call_kwargs = mock_scrape.call_args.kwargs
+        target_ids = call_kwargs.get("target_doctor_ids")
+        if target_ids is None and mock_scrape.call_args.args:
+            target_ids = mock_scrape.call_args.args[0]
+
+        assert "101" in target_ids
+        assert "202" not in target_ids
+
+    # 4. Verification B: Mock HTTP calls to verify Doctor 1 ("101") is requested, Doctor 2 ("202") is ignored
+    html_specs = """
+    <html><body>
+        <a href="Job/SelectJob?jobId=1">Терапевт</a>
+    </body></html>
+    """
+    html_docs = """
+    <html><body>
+        <a href="Doctor/SelectDoctor?doctorId=101">Иванов И.И.</a>
+        <a href="Doctor/SelectDoctor?doctorId=202">Петров П.П.</a>
+    </body></html>
+    """
+    html_tickets_doc101 = """
+    <html><body>
+        <h2>Июль 2026</h2>
+        <div class="ticket"><div class="ticket-daynumber">25</div><a onclick="orderTicket(1001)">10:00</a></div>
+    </body></html>
+    """
+
+    with respx.mock:
+        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text=html_specs))
+        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=1").mock(return_value=httpx.Response(200, text=html_docs))
+
+        # Doctor 1 ("101") route
+        route_doc101 = respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=101.*")).mock(
+            return_value=httpx.Response(200, text=html_tickets_doc101)
+        )
+        # Doctor 2 ("202") route
+        route_doc202 = respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=202.*")).mock(
+            return_value=httpx.Response(200, text="<html><body></body></html>")
+        )
+
+        scrape_result = await scrape_all_tickets(selective=True)
+
+        # Verify only Doctor 1 ("101") is requested, Doctor 2 ("202") is ignored
+        assert route_doc101.called
+        assert not route_doc202.called
+        assert "Терапевт" in scrape_result
+        assert "Иванов И.И." in scrape_result["Терапевт"]["doctors"]
+        assert "Петров П.П." not in scrape_result["Терапевт"]["doctors"]
+
 

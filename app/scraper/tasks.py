@@ -2,19 +2,20 @@ import asyncio
 import logging
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 import redis.asyncio as redis
 from sqlalchemy import select, update
 from app.core.database import AsyncSessionLocal
 from app.models.models import User, Source, Specialty, Doctor, Ticket, Subscription
 from app.scraper.parser import scrape_all_tickets
 from aiogram import Bot
+from aiogram.exceptions import TelegramForbiddenError, TelegramAPIError
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-async def run_single_scrape():
+async def run_single_scrape(selective: bool = True):
     logger.info("Starting single scrape iteration...")
     use_proxy = os.getenv("USE_PROXY_FALLBACK", "0") == "1"
     redis_url = settings.REDIS_URL
@@ -31,7 +32,27 @@ async def run_single_scrape():
     bot = Bot(token=bot_token) if bot_token else None
     
     try:
-        new_state = await scrape_all_tickets(use_proxy_fallback=use_proxy)
+        target_doctor_ids = None
+        if selective:
+            async with AsyncSessionLocal() as session:
+                stmt = select(Subscription.doctor_id).distinct()
+                active_doc_ids = set((await session.scalars(stmt)).all()) - {None}
+
+                spec_stmt = select(Subscription.specialty_id).where(Subscription.doctor_id.is_(None)).distinct()
+                active_spec_ids = set((await session.scalars(spec_stmt)).all()) - {None}
+
+                doc_ext_ids = set()
+                if active_doc_ids:
+                    doc_ext_ids.update((await session.scalars(select(Doctor.external_id).where(Doctor.id.in_(active_doc_ids)))).all())
+                if active_spec_ids:
+                    doc_ext_ids.update((await session.scalars(select(Doctor.external_id).where(Doctor.specialty_id.in_(active_spec_ids)))).all())
+
+                if not doc_ext_ids:
+                    logger.info("No active subscriptions, skipping ticket scrape.")
+                    return
+                target_doctor_ids = doc_ext_ids
+
+        new_state = await scrape_all_tickets(target_doctor_ids=target_doctor_ids, use_proxy_fallback=use_proxy, selective=selective)
         if not new_state:
             logger.warning("Scraping returned empty state (possibly all proxies failed). Skipping sync.")
             return
@@ -115,7 +136,7 @@ async def run_single_scrape():
                     await session.execute(
                         update(Ticket)
                         .where(Ticket.id.in_(chunk))
-                        .values(status="booked", last_seen_at=datetime.utcnow())
+                        .values(status="booked", last_seen_at=datetime.now(timezone.utc))
                     )
                 await session.commit()
             
@@ -143,7 +164,7 @@ async def run_single_scrape():
                     if t_id in existing_tickets:
                         ticket = existing_tickets[t_id]
                         ticket.status = "available"
-                        ticket.last_seen_at = datetime.utcnow()
+                        ticket.last_seen_at = datetime.now(timezone.utc)
                     else:
                         ticket = Ticket(
                             id=t_id,
@@ -220,7 +241,11 @@ async def run_single_scrape():
                         try:
                             await bot.send_message(user.telegram_id, msg)
                             logger.info(f"Notification sent to user {user.telegram_id} for doctor {doc.full_name}")
-                            await asyncio.sleep(0.05) # Prevent Telegram 429 Too Many Requests
+                            await asyncio.sleep(0.05)  # Prevent Telegram 429 Too Many Requests
+                        except TelegramForbiddenError:
+                            logger.warning(f"User {user.telegram_id} blocked the bot (forbidden). Skipping.")
+                        except TelegramAPIError as api_err:
+                            logger.error(f"Telegram API error when sending notification to {user.telegram_id}: {api_err}")
                         except Exception as send_err:
                             logger.error(f"Failed to send notification to {user.telegram_id}: {send_err}")
 

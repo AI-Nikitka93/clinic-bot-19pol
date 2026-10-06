@@ -10,7 +10,6 @@ from app.api.admin import (
 )
 from app.bot.main import bot, dp, set_webhook
 from aiogram.types import Update
-from app.scraper.tasks import run_scraper_job
 import os
 import httpx
 
@@ -53,7 +52,7 @@ admin.add_view(TicketAdmin)
 admin.add_view(SubscriptionAdmin)
 admin.add_view(HistoryLogAdmin)
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health_check():
     return {"status": "ok"}
 
@@ -101,8 +100,9 @@ async def trigger_scrape(key: str):
 
 @app.post("/api/webhook")
 async def telegram_webhook(request: Request, x_telegram_bot_api_secret_token: str = Header(None)):
-    if x_telegram_bot_api_secret_token != settings.WEBHOOK_SECRET:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if settings.WEBHOOK_SECRET and settings.WEBHOOK_SECRET != "change_me":
+        if x_telegram_bot_api_secret_token != settings.WEBHOOK_SECRET:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     update_data = await request.json()
     update = Update.model_validate(update_data, context={"bot": bot})
     await dp.feed_webhook_update(bot, update)
