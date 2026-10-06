@@ -42,3 +42,6 @@ alembic.ini
 doctor_page.html
 client.ovpn
 test_all_vpns.py
+
+.vercel
+.env*
