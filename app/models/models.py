@@ -1,4 +1,4 @@
-from datetime import datetime, date, time as dt_time
+from datetime import datetime, timezone, date, time as dt_time
 from typing import Optional, List
 from sqlalchemy import String, Integer, Date, Time, ForeignKey, BigInteger, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -12,7 +12,7 @@ class User(Base):
     username: Mapped[Optional[str]] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(default=True)
     is_admin: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
     subscriptions: Mapped[List["Subscription"]] = relationship(back_populates="user")
 
@@ -68,8 +68,8 @@ class Ticket(Base):
     date: Mapped[date] = mapped_column(Date)
     time: Mapped[dt_time] = mapped_column(Time)
     status: Mapped[str] = mapped_column(String(50), default="available", index=True) # available/booked/freed
-    first_seen_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
-    last_seen_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    first_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+    last_seen_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
     doctor: Mapped["Doctor"] = relationship(back_populates="tickets")
 
@@ -101,4 +101,4 @@ class HistoryLog(Base):
     event_type: Mapped[str] = mapped_column(String(50))
     old_value: Mapped[Optional[str]] = mapped_column(String(255))
     new_value: Mapped[Optional[str]] = mapped_column(String(255))
-    timestamp: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    timestamp: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))

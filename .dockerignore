@@ -1,21 +1,51 @@
+# Version control
 .git
 .gitignore
-.vercel
+
+# Virtual environments & dependencies
 .venv
 venv
 env
-.env
-.env.example
-.env.vercel
+test_install
+
+# Bytecode & test caches
 __pycache__
 *.pyc
+*.pyo
+*.pyd
 .pytest_cache
 .mypy_cache
 .ruff_cache
+
+# Secrets and environment configs
+.env
+.env.*
+.env.example
+.env.vercel
+
+# Database files
+*.db*
+
+# Logs & text dumps (preserve requirements.txt for build)
+*.log
+*.txt
+!requirements.txt
+
+# Platform and deployment artifacts
+.vercel
+.wrangler
+pol-proxy
+
+# Tests and documentation
+tests/
+Docs/
+*.md
+
+# IDE & Editor configs
 .vscode
 .idea
+
+# Docker & CI files
 Dockerfile
 docker-compose.yml
 .github
-Docs
-*.md

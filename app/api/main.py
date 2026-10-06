@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Request, HTTPException, status, Header
+from fastapi import FastAPI, Request, HTTPException, status, Header, BackgroundTasks
+from typing import Optional
 from contextlib import asynccontextmanager
 from sqladmin import Admin
 from sqladmin.authentication import AuthenticationBackend
@@ -10,6 +11,7 @@ from app.api.admin import (
 )
 from app.bot.main import bot, dp, set_webhook
 from aiogram.types import Update
+from app.scraper.tasks import run_single_scrape
 import os
 import httpx
 
@@ -57,46 +59,34 @@ async def health_check():
     return {"status": "ok"}
 
 @app.get("/api/cron/scrape")
-async def trigger_scrape(key: str):
-    if key != settings.CRON_SECRET:
+@app.post("/api/cron/scrape")
+async def trigger_scrape(
+    background_tasks: BackgroundTasks,
+    key: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+    x_cron_secret: Optional[str] = Header(None, alias="x-cron-secret"),
+):
+    is_authenticated = False
+
+    if authorization and authorization.lower().startswith("bearer "):
+        parts = authorization.split(maxsplit=1)
+        if len(parts) == 2 and parts[1].strip() == settings.CRON_SECRET:
+            is_authenticated = True
+
+    if x_cron_secret and x_cron_secret.strip() == settings.CRON_SECRET:
+        is_authenticated = True
+
+    if key and key.strip() == settings.CRON_SECRET:
+        is_authenticated = True
+
+    if not is_authenticated or not settings.CRON_SECRET:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid cron key"
         )
-        
-    github_token = os.environ.get("GITHUB_TOKEN")
-    if not github_token:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="GITHUB_TOKEN is not configured on server"
-        )
-        
-    # Trigger workflow_dispatch in GitHub Actions
-    url = "https://api.github.com/repos/AI-Nikitka93/clinic-bot-19pol/actions/workflows/scraper.yml/dispatches"
-    headers = {
-        "Authorization": f"Bearer {github_token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "FastAPI-App"
-    }
-    data = {
-        "ref": "master"
-    }
-    
-    async with httpx.AsyncClient() as client:
-        try:
-            resp = await client.post(url, headers=headers, json=data, timeout=10.0)
-            if resp.status_code != 204:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"GitHub API returned {resp.status_code}: {resp.text}"
-                )
-            return {"status": "success", "message": "Scraper workflow triggered successfully on GitHub Actions"}
-        except httpx.RequestError as e:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Failed to connect to GitHub API: {str(e)}"
-            )
+
+    background_tasks.add_task(run_single_scrape, selective=True)
+    return {"status": "success", "message": "Scraper job scheduled successfully"}
 
 @app.post("/api/webhook")
 async def telegram_webhook(request: Request, x_telegram_bot_api_secret_token: str = Header(None)):

@@ -1,17 +1,44 @@
+# Bytecode and runtime caches
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
 venv/
 .venv/
+env/
+ENV/
+
+# Local database artifacts
+*.db
+*.db-wal
+*.db-shm
+test.db*
+
+# Logs & dumps
+*.log
+*_log.txt
+vercel_logs*.txt
+deploy.log
+
+# Environment variables & secrets
 .env
+.env.local
+.env.vercel
 .env.*
-.pytest_cache/
-alembic.ini
+
+# Framework / deploy caches & dead items
 .vercel/
 .wrangler/
-deploy.log
-doctor_page.html
 test_install/
-client.ovpn
 pol-proxy/
+
+# Local configurations & scrape artifacts
+alembic.ini
+doctor_page.html
+client.ovpn
 test_all_vpns.py

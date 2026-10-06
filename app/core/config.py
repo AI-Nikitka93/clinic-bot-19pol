@@ -1,7 +1,9 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
     DATABASE_URL: str = "postgresql+asyncpg://user:password@localhost:5432/clinic_db"
     REDIS_URL: str = "redis://localhost:6379/0"
     BOT_TOKEN: str = "test_token"
@@ -16,8 +18,5 @@ class Settings(BaseSettings):
         if v and isinstance(v, str) and v.startswith("postgresql://"):
             return v.replace("postgresql://", "postgresql+psycopg://", 1)
         return v
-
-    class Config:
-        env_file = ".env"
 
 settings = Settings()

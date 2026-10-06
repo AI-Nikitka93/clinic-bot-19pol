@@ -9,4 +9,4 @@ build:
 
 run:
   # Override the default API startup command with the scraper daemon
-  command: python -m app.scraper.tasks_loop
+  command: python -m app.scraper.tasks

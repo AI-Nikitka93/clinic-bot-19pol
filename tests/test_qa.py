@@ -97,12 +97,49 @@ def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
 
-def test_cron_scrape_auth():
+@patch("app.api.main.run_single_scrape")
+def test_cron_scrape_auth(mock_run_scrape):
     settings.CRON_SECRET = "supersecret"
-    # Invalid key
+    # Invalid key returns 401
     response = client.get("/api/cron/scrape?key=wrong")
     assert response.status_code == 401
-    # Note: Valid key test requires GITHUB_TOKEN or mocked httpx, skipping full integration to avoid 500
+
+    # Missing key / header returns 401
+    response = client.get("/api/cron/scrape")
+    assert response.status_code == 401
+
+    # Invalid Authorization header returns 401
+    response = client.get("/api/cron/scrape", headers={"Authorization": "Bearer wrong"})
+    assert response.status_code == 401
+
+    # Invalid x-cron-secret header returns 401
+    response = client.get("/api/cron/scrape", headers={"x-cron-secret": "wrong"})
+    assert response.status_code == 401
+
+    # Valid key query parameter returns 200
+    response = client.get("/api/cron/scrape?key=supersecret")
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+
+    # Valid Authorization: Bearer <CRON_SECRET> returns 200
+    response = client.get("/api/cron/scrape", headers={"Authorization": "Bearer supersecret"})
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+
+    # Valid x-cron-secret header returns 200
+    response = client.get("/api/cron/scrape", headers={"x-cron-secret": "supersecret"})
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+
+    # Valid X-Cron-Secret header returns 200
+    response = client.get("/api/cron/scrape", headers={"X-Cron-Secret": "supersecret"})
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+
+    # Valid POST request returns 200
+    response = client.post("/api/cron/scrape", headers={"Authorization": "Bearer supersecret"})
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
 
 def test_telegram_webhook_auth():
     settings.WEBHOOK_SECRET = "webhooksecret"
