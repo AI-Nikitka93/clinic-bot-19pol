@@ -70,7 +70,7 @@ async def menu_tickets(message: types.Message, state: FSMContext):
             select(Specialty)
             .join(Doctor)
             .join(Ticket)
-            .where(Ticket.status == "available")
+            .where(Ticket.status == "available", Ticket.date >= func.current_date())
             .distinct()
             .order_by(Specialty.name)
         )
@@ -96,7 +96,7 @@ async def process_view_specialty(callback: types.CallbackQuery):
                 select(Specialty)
                 .join(Doctor)
                 .join(Ticket)
-                .where(Ticket.status == "available")
+                .where(Ticket.status == "available", Ticket.date >= func.current_date())
                 .distinct()
                 .order_by(Specialty.name)
             )
@@ -120,7 +120,11 @@ async def process_view_specialty(callback: types.CallbackQuery):
         result = await session.execute(
             select(Doctor)
             .join(Ticket)
-            .where(Doctor.specialty_id == spec_id, Ticket.status == "available")
+            .where(
+                Doctor.specialty_id == spec_id,
+                Ticket.status == "available",
+                Ticket.date >= func.current_date()
+            )
             .distinct()
             .order_by(Doctor.full_name)
         )
@@ -161,7 +165,7 @@ async def handle_talon_list(callback: types.CallbackQuery, callback_data: TalonL
         limit = callback_data.l
         filter_date = callback_data.decode_date()
         
-        stmt = select(Ticket).where(Ticket.status == "available")
+        stmt = select(Ticket).where(Ticket.status == "available", Ticket.date >= func.current_date())
         
         if callback_data.doc:
             stmt = stmt.where(Ticket.doctor_id == callback_data.doc)

@@ -356,4 +356,53 @@ async def test_scrape_all_tickets_failover_on_403():
                 mock_scrape.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_past_tickets_filtered_and_expired():
+    from app.models.models import Base, Ticket, Doctor, Specialty, Source
+    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from datetime import date, time, timedelta, datetime, timezone
+    from sqlalchemy import select, update, func
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    today = date.today()
+    past_date = today - timedelta(days=5)
+    future_date = today + timedelta(days=2)
+
+    async with session_factory() as session:
+        src = Source(id=1, name="19-я поликлиника", base_url="http://test")
+        spec = Specialty(id=1, source_id=1, external_id="s1", name="Андролог")
+        doc = Doctor(id=1, specialty_id=1, external_id="d1", full_name="Варакса А.Н.")
+        past_ticket = Ticket(id=101, doctor_id=1, date=past_date, time=time(10, 0), status="available")
+        future_ticket = Ticket(id=102, doctor_id=1, date=future_date, time=time(11, 0), status="available")
+        session.add_all([src, spec, doc, past_ticket, future_ticket])
+        await session.commit()
+
+        # 1. Verify query filter Ticket.date >= func.current_date() returns only future ticket
+        stmt = select(Ticket).where(Ticket.status == "available", Ticket.date >= func.current_date())
+        res = await session.execute(stmt)
+        active_tickets = res.scalars().all()
+        assert len(active_tickets) == 1
+        assert active_tickets[0].id == 102
+
+        # 2. Verify auto-expiration marks past tickets as booked
+        await session.execute(
+            update(Ticket)
+            .where(Ticket.status == "available", Ticket.date < datetime.now().date())
+            .values(status="booked", last_seen_at=datetime.now(timezone.utc))
+        )
+        await session.commit()
+
+        t_past = await session.get(Ticket, 101)
+        t_future = await session.get(Ticket, 102)
+        assert t_past.status == "booked"
+        assert t_future.status == "available"
+
+    await engine.dispose()
+
+
+
 

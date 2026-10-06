@@ -32,6 +32,18 @@ async def run_single_scrape(selective: bool = True):
     bot = Bot(token=bot_token) if bot_token else None
     
     try:
+        # Expire past tickets automatically
+        try:
+            async with AsyncSessionLocal() as session:
+                await session.execute(
+                    update(Ticket)
+                    .where(Ticket.status == "available", Ticket.date < datetime.now().date())
+                    .values(status="booked", last_seen_at=datetime.now(timezone.utc))
+                )
+                await session.commit()
+        except Exception as cleanup_err:
+            logger.warning(f"Failed to auto-expire past tickets: {cleanup_err}")
+
         target_doctor_ids = None
         if selective:
             async with AsyncSessionLocal() as session:
