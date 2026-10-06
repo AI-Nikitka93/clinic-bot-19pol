@@ -99,57 +99,64 @@ def test_health_check():
 
 @patch("app.api.main.run_single_scrape")
 def test_cron_scrape_auth(mock_run_scrape):
-    settings.CRON_SECRET = "supersecret"
-    # Invalid key returns 401
-    response = client.get("/api/cron/scrape?key=wrong")
-    assert response.status_code == 401
+    orig_cron_secret = settings.CRON_SECRET
+    try:
+        settings.CRON_SECRET = "supersecret"
+        # Invalid key returns 401
+        response = client.get("/api/cron/scrape?key=wrong")
+        assert response.status_code == 401
 
-    # Missing key / header returns 401
-    response = client.get("/api/cron/scrape")
-    assert response.status_code == 401
+        # Missing key / header returns 401
+        response = client.get("/api/cron/scrape")
+        assert response.status_code == 401
 
-    # Invalid Authorization header returns 401
-    response = client.get("/api/cron/scrape", headers={"Authorization": "Bearer wrong"})
-    assert response.status_code == 401
+        # Invalid Authorization header returns 401
+        response = client.get("/api/cron/scrape", headers={"Authorization": "Bearer wrong"})
+        assert response.status_code == 401
 
-    # Invalid x-cron-secret header returns 401
-    response = client.get("/api/cron/scrape", headers={"x-cron-secret": "wrong"})
-    assert response.status_code == 401
+        # Invalid x-cron-secret header returns 401
+        response = client.get("/api/cron/scrape", headers={"x-cron-secret": "wrong"})
+        assert response.status_code == 401
 
-    # Valid key query parameter returns 200
-    response = client.get("/api/cron/scrape?key=supersecret")
-    assert response.status_code == 200
-    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+        # Valid key query parameter returns 200
+        response = client.get("/api/cron/scrape?key=supersecret")
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
 
-    # Valid Authorization: Bearer <CRON_SECRET> returns 200
-    response = client.get("/api/cron/scrape", headers={"Authorization": "Bearer supersecret"})
-    assert response.status_code == 200
-    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+        # Valid Authorization: Bearer <CRON_SECRET> returns 200
+        response = client.get("/api/cron/scrape", headers={"Authorization": "Bearer supersecret"})
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
 
-    # Valid x-cron-secret header returns 200
-    response = client.get("/api/cron/scrape", headers={"x-cron-secret": "supersecret"})
-    assert response.status_code == 200
-    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+        # Valid x-cron-secret header returns 200
+        response = client.get("/api/cron/scrape", headers={"x-cron-secret": "supersecret"})
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
 
-    # Valid X-Cron-Secret header returns 200
-    response = client.get("/api/cron/scrape", headers={"X-Cron-Secret": "supersecret"})
-    assert response.status_code == 200
-    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+        # Valid X-Cron-Secret header returns 200
+        response = client.get("/api/cron/scrape", headers={"X-Cron-Secret": "supersecret"})
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
 
-    # Valid POST request returns 200
-    response = client.post("/api/cron/scrape", headers={"Authorization": "Bearer supersecret"})
-    assert response.status_code == 200
-    assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+        # Valid POST request returns 200
+        response = client.post("/api/cron/scrape", headers={"Authorization": "Bearer supersecret"})
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "message": "Scraper job scheduled successfully"}
+    finally:
+        settings.CRON_SECRET = orig_cron_secret
 
 def test_telegram_webhook_auth():
-    settings.WEBHOOK_SECRET = "webhooksecret"
-    # No header
-    response = client.post("/api/webhook", json={"update_id": 1})
-    assert response.status_code == 401 # Unauthorized (missing header)
-    # Wrong header
-    response = client.post("/api/webhook", json={"update_id": 1}, headers={"x-telegram-bot-api-secret-token": "wrong"})
-    assert response.status_code == 401
-    # We won't test valid because dp.feed_webhook_update will fail without full bot setup, but we verified the protection.
+    orig_webhook_secret = settings.WEBHOOK_SECRET
+    try:
+        settings.WEBHOOK_SECRET = "webhooksecret"
+        # No header
+        response = client.post("/api/webhook", json={"update_id": 1})
+        assert response.status_code == 401 # Unauthorized (missing header)
+        # Wrong header
+        response = client.post("/api/webhook", json={"update_id": 1}, headers={"x-telegram-bot-api-secret-token": "wrong"})
+        assert response.status_code == 401
+    finally:
+        settings.WEBHOOK_SECRET = orig_webhook_secret
 
 # --- 3. Telegram Bot Tests (IDOR in subscription deletion) ---
 from app.bot.handlers.subscription import del_subscription
@@ -284,5 +291,69 @@ async def test_smart_selective_polling_filters_doctors(db_session):
         assert "Терапевт" in scrape_result
         assert "Иванов И.И." in scrape_result["Терапевт"]["doctors"]
         assert "Петров П.П." not in scrape_result["Терапевт"]["doctors"]
+
+
+@pytest.mark.asyncio
+async def test_proxy_manager_parsing_and_caching():
+    from app.scraper.parser import ProxyManager
+    import time
+
+    # Format parsing
+    assert ProxyManager._parse_proxy_line("192.168.1.1:8080") == "http://192.168.1.1:8080"
+    assert ProxyManager._parse_proxy_line("http://192.168.1.1:8080") == "http://192.168.1.1:8080"
+    assert ProxyManager._parse_proxy_line("https://192.168.1.1:8080") == "http://192.168.1.1:8080"
+    assert ProxyManager._parse_proxy_line("socks5://192.168.1.1:8080") is None
+    assert ProxyManager._parse_proxy_line("# Comment") is None
+    assert ProxyManager._parse_proxy_line("") is None
+    assert ProxyManager._parse_proxy_line("127.0.0.1:") is None
+    assert ProxyManager._parse_proxy_line(":8080") is None
+    assert ProxyManager._parse_proxy_line("1.1.1.1:abc") is None
+    assert ProxyManager._parse_proxy_line("1.1.1.1:0") is None
+    assert ProxyManager._parse_proxy_line("1.1.1.1:70000") is None
+    assert ProxyManager._parse_proxy_line("abc") is None
+    assert ProxyManager._parse_proxy_line("http://") is None
+
+    # Cache TTL
+    pm = ProxyManager(ttl=3600.0)
+    assert pm._proxy_cache == []
+    assert pm._cache_timestamp is None
+
+    pm._proxy_cache = ["http://10.0.0.1:8080", "http://10.0.0.2:8080", "http://10.0.0.3:8080"]
+    pm._cache_timestamp = time.time()
+
+    proxies = await pm.get_proxies(limit=2)
+    assert len(proxies) == 2
+    for p in proxies:
+        assert p in pm._proxy_cache
+
+
+@pytest.mark.asyncio
+async def test_scrape_all_tickets_failover_on_403():
+    from app.scraper.parser import scrape_all_tickets, proxy_manager
+
+    with patch("app.scraper.parser._scrape_data", new_callable=AsyncMock) as mock_scrape:
+        mock_scrape.return_value = {"Терапевт": {"id": "1", "doctors": {}}}
+        with patch.object(proxy_manager, "get_proxies", new_callable=AsyncMock) as mock_get_proxies:
+            mock_get_proxies.return_value = ["http://mock-proxy:8080"]
+
+            call_count = 0
+            async def mock_get(*args, **kwargs):
+                nonlocal call_count
+                call_count += 1
+                resp = MagicMock()
+                if call_count == 1:
+                    # Direct attempt fails with 403 Forbidden
+                    resp.status_code = 403
+                else:
+                    # Proxy attempt succeeds with 200 OK
+                    resp.status_code = 200
+                return resp
+
+            with patch("httpx.AsyncClient.get", side_effect=mock_get):
+                res = await scrape_all_tickets(target_doctor_ids=None, selective=False)
+                assert "Терапевт" in res
+                mock_get_proxies.assert_awaited_once()
+                mock_scrape.assert_awaited_once()
+
 
 

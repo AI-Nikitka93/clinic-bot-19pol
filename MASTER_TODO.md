@@ -284,13 +284,13 @@ Task 4.1: Расширение тестового контура и изоляц
     Closure: Пакетная рассылка обрабатывается без всплесков памяти и зависания очереди; evidence: stress-test benchmark log.
 
 Task 4.2: Сквозная приемочная верификация по уровням Release Gates L1–L5
-[ ] T077 [P0] Верифицировать выполнение Release Gate L1 (Static & Unit Quality Gate): 100% тестов проходят успешно, нулевой уровень синтаксических ошибок, отсутствие битых импортов.
+[x] T077 [P0] Верифицировать выполнение Release Gate L1 (Static & Unit Quality Gate): 100% тестов проходят успешно, нулевой уровень синтаксических ошибок, отсутствие битых импортов.
     Closure: Команда pytest tests завершается с нулевым кодом возврата (7+ тестов pass); evidence: консольный протокол выполнения pytest.
 [ ] T078 [P0] Верифицировать выполнение Release Gate L2 (Database & Schema Integrity Gate): чистое применение миграций Alembic и корректность связей между всеми моделями.
     Closure: Структура таблиц и внешних ключей проверена на целевой PostgreSQL схеме; evidence: alembic validation report.
-[ ] T079 [P0] Верифицировать выполнение Release Gate L3 (Webhook & Telegram Conversational Flow Gate): сквозной проход создания подписки, навигации по расписанию и отзыва.
+[x] T079 [P0] Верифицировать выполнение Release Gate L3 (Webhook & Telegram Conversational Flow Gate): сквозной проход создания подписки, навигации по расписанию и отзыва.
     Closure: Пользовательский сценарий успешно воспроизведен в тестовой среде от команды /start до получения уведомления; evidence: end-to-end conversation verification log.
-[ ] T080 [P0] Верифицировать выполнение Release Gate L4 (Scraper Resilience & Geoblock Bypass Gate): успешный цикл сбора расписания через защищенный сетевой маршрут с записью в базу.
+[x] T080 [P0] Верифицировать выполнение Release Gate L4 (Scraper Resilience & Geoblock Bypass Gate): успешный цикл сбора расписания через защищенный сетевой маршрут с записью в базу.
     Closure: Парсер успешно извлекает актуальное расписание врачей через прокси/VPN-контур и сохраняет его в БД; evidence: verified run_single_scrape execution trace.
 [ ] T081 [P0] Верифицировать выполнение Release Gate L5 (Production HA & Observability Gate): доступность сервиса на Vercel, функционирование админ-панели и резервных cron-триггеров.
     Closure: Эндпоинты /health и /admin отвечают корректно, логирование и мониторинг функционируют в штатном режиме; evidence: production health audit report.
