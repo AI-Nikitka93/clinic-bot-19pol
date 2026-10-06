@@ -1,3 +1,6 @@
+import os
+import httpx
+import logging
 from fastapi import FastAPI, Request, HTTPException, status, Header, BackgroundTasks
 from typing import Optional
 from contextlib import asynccontextmanager
@@ -12,12 +15,18 @@ from app.api.admin import (
 from app.bot.main import bot, dp, set_webhook
 from aiogram.types import Update
 from app.scraper.tasks import run_single_scrape
-import os
-import httpx
+
+logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # await set_webhook() # Disabled to prevent Telegram rate-limits on Vercel ephemeral boots
+    logger.info(f"Pre-flight check: Environment initialized. Webhook secret configured: {bool(settings.WEBHOOK_SECRET and settings.WEBHOOK_SECRET != 'change_me')}")
+    logger.info(f"Pre-flight check: Cron secret configured: {bool(settings.CRON_SECRET and settings.CRON_SECRET != 'change_me')}")
+    logger.info(f"Pre-flight check: Admin secret configured: {bool(settings.ADMIN_SECRET and settings.ADMIN_SECRET != 'change_me')}")
+    host = settings.DATABASE_URL.split('@')[-1].split('/')[0] if '@' in settings.DATABASE_URL else 'local'
+    logger.info(f"Pre-flight check: Database host target: {host}")
+    logger.info(f"Pre-flight check: Redis URL configured: {bool(settings.REDIS_URL)}")
     yield
 
 class AdminAuth(AuthenticationBackend):

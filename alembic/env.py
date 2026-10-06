@@ -19,7 +19,10 @@ if config.config_file_name is not None:
 from app.core.config import settings
 from app.models import Base
 target_metadata = Base.metadata
-config.set_main_option('sqlalchemy.url', settings.DATABASE_URL)
+
+url = config.get_main_option('sqlalchemy.url')
+if not url or url.strip() in ("", "driver://user:pass@localhost/dbname"):
+    config.set_main_option('sqlalchemy.url', settings.DATABASE_URL)
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -45,6 +48,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        render_as_batch=True,
     )
 
     with context.begin_transaction():
@@ -52,7 +56,11 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        render_as_batch=True,
+    )
 
     with context.begin_transaction():
         context.run_migrations()
@@ -63,11 +71,25 @@ async def run_async_migrations() -> None:
     and associate a connection with the context.
 
     """
+    section = config.get_section(config.config_ini_section, {})
+    configuration = dict(section) if section else {}
+
+    url = config.get_main_option("sqlalchemy.url")
+    if url:
+        configuration["sqlalchemy.url"] = url
+
+    is_sqlite = bool(url and "sqlite" in url)
+    connect_args = {}
+    if is_sqlite:
+        connect_args["check_same_thread"] = False
+
+    poolclass = pool.StaticPool if (is_sqlite and ":memory:" in (url or "")) else pool.NullPool
 
     connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
+        configuration,
         prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
+        poolclass=poolclass,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:
@@ -78,6 +100,25 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+
+    if running_loop is not None and running_loop.is_running():
+        import concurrent.futures
+
+        def _run_in_thread() -> None:
+            import sys
+            if sys.platform == "win32":
+                asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+            asyncio.run(run_async_migrations())
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(_run_in_thread)
+            future.result()
+        return
+
     import sys
     if sys.platform == 'win32':
         import selectors
@@ -87,6 +128,7 @@ def run_migrations_online() -> None:
             loop.run_until_complete(run_async_migrations())
         finally:
             loop.close()
+            asyncio.set_event_loop(None)
     else:
         asyncio.run(run_async_migrations())
 

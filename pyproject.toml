@@ -39,4 +39,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 norecursedirs = ["test_install", ".git", "__pycache__"]
 asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore:.*testclient.*:DeprecationWarning",
+]
 
