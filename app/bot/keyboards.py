@@ -53,11 +53,20 @@ def get_main_menu_kb() -> ReplyKeyboardMarkup:
         [
             KeyboardButton(text="📋 Мои подписки"),
             KeyboardButton(text="ℹ️ Как попасть к врачу / Справка")
+        ],
+        [
+            KeyboardButton(text="⚙️ Настройки")
         ]
     ]
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
 
 main_menu_keyboard = get_main_menu_kb
+
+def get_settings_kb() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔄 Перезапустить бота", callback_data="restart_bot")
+    builder.adjust(1)
+    return builder.as_markup()
 
 def format_specialty_button_label(spec_name: str, ticket_count: int = 0) -> str:
     if ticket_count > 0:

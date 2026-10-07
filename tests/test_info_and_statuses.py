@@ -71,15 +71,52 @@ async def test_info_command_text_and_contacts():
 
 
 def test_main_menu_keyboard_layout():
-    """Verify main menu has convenient 2x2 grid with help and online tickets buttons."""
+    """Verify main menu has convenient grid with help, settings, and online tickets buttons."""
     kb = get_main_menu_kb()
-    assert len(kb.keyboard) == 2
+    assert len(kb.keyboard) == 3
 
     row1 = [btn.text for btn in kb.keyboard[0]]
     row2 = [btn.text for btn in kb.keyboard[1]]
+    row3 = [btn.text for btn in kb.keyboard[2]]
 
     assert row1 == ["📅 Свободные талоны онлайн", "🩺 Создать подписку"]
     assert row2 == ["📋 Мои подписки", "ℹ️ Как попасть к врачу / Справка"]
+    assert row3 == ["⚙️ Настройки"]
+
+
+@pytest.mark.asyncio
+async def test_settings_and_restart_flow():
+    """Verify settings menu presents restart button and restart resets session."""
+    from app.bot.handlers.base import cmd_settings, process_restart_bot, cmd_restart
+
+    # 1. /settings shows restart button
+    mock_msg = AsyncMock()
+    mock_state = AsyncMock()
+    await cmd_settings(mock_msg, mock_state)
+    assert mock_state.clear.called
+    assert mock_msg.answer.called
+    assert "Настройки бота" in mock_msg.answer.call_args[0][0]
+    inline_kb = mock_msg.answer.call_args.kwargs.get("reply_markup")
+    assert any(btn.callback_data == "restart_bot" for row in inline_kb.inline_keyboard for btn in row)
+
+    # 2. Clicking restart callback
+    mock_cb = AsyncMock()
+    mock_cb.data = "restart_bot"
+    mock_cb.message = AsyncMock()
+    mock_cb.answer = AsyncMock()
+    mock_state.reset_mock()
+    await process_restart_bot(mock_cb, mock_state)
+    assert mock_state.clear.called
+    assert mock_cb.message.answer.called
+    assert "Бот успешно перезапущен" in mock_cb.message.answer.call_args[0][0]
+
+    # 3. /restart command
+    mock_restart_msg = AsyncMock()
+    mock_state.reset_mock()
+    await cmd_restart(mock_restart_msg, mock_state)
+    assert mock_state.clear.called
+    assert "Бот успешно перезапущен" in mock_restart_msg.answer.call_args[0][0]
+
 
 
 def test_specialty_status_labels_formatting():

@@ -160,10 +160,53 @@ async def cmd_help(message: types.Message, state: FSMContext):
 
 
 @router.message(Command("settings"))
-@router.message(F.text == "⚙️ Настройки")
+@router.message(F.text.in_({"⚙️ Настройки", "Настройки"}))
 async def cmd_settings(message: types.Message, state: FSMContext):
     await state.clear()
-    await message.answer("Раздел настроек находится в разработке.", reply_markup=get_main_menu_kb())
+    from app.bot.keyboards import get_settings_kb
+    await message.answer(
+        "⚙️ <b>Настройки бота</b>\n\n"
+        "Если у вас возникли неполадки с меню, отображением врачей или расписанием, "
+        "вы можете перезапустить бота и сбросить текущую сессию:",
+        reply_markup=get_settings_kb(),
+        parse_mode="HTML"
+    )
+
+
+@router.callback_query(F.data == "restart_bot")
+async def process_restart_bot(callback: types.CallbackQuery, state: FSMContext):
+    await state.clear()
+    invalidate_specialties_cache()
+    from app.bot.cache import menu_cache
+    menu_cache.invalidate()
+    try:
+        await callback.message.delete()
+    except Exception as e:
+        logger.debug(f"Could not delete settings message on restart: {e}")
+    await callback.message.answer(
+        "🔄 <b>Бот успешно перезапущен!</b>\n\n"
+        "Сессия диалога и кэш меню обновлены до актуального состояния.\n"
+        "Выберите нужное действие в меню ниже:",
+        reply_markup=get_main_menu_kb(),
+        parse_mode="HTML"
+    )
+    await callback.answer("Бот перезапущен!")
+
+
+@router.message(Command("restart"))
+@router.message(F.text.in_({"🔄 Перезапустить бота", "Перезапустить бота", "Перезапустить", "Перезагрузить"}))
+async def cmd_restart(message: types.Message, state: FSMContext):
+    await state.clear()
+    invalidate_specialties_cache()
+    from app.bot.cache import menu_cache
+    menu_cache.invalidate()
+    await message.answer(
+        "🔄 <b>Бот успешно перезапущен!</b>\n\n"
+        "Сессия диалога и кэш меню обновлены до актуального состояния.\n"
+        "Выберите нужное действие в меню ниже:",
+        reply_markup=get_main_menu_kb(),
+        parse_mode="HTML"
+    )
 
 
 @router.message(F.text == "🩺 Создать подписку")
