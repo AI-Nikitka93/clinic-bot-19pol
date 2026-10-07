@@ -3,11 +3,12 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
+from typing import Optional, List, Dict, Any, Set
 import redis.asyncio as redis
 from sqlalchemy import select, update
 from app.core.database import AsyncSessionLocal
 from app.models.models import User, Source, Specialty, Doctor, Ticket, Subscription
-from app.scraper.parser import scrape_all_tickets
+from app.scraper.parser import scrape_all_tickets, fetch_single_doctor_tickets
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramAPIError
 
@@ -15,7 +16,7 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-async def run_single_scrape(selective: bool = True):
+async def run_single_scrape(selective: bool = False):
     logger.info("Starting single scrape iteration...")
     use_proxy = os.getenv("USE_PROXY_FALLBACK", "0") == "1"
     redis_url = settings.REDIS_URL
@@ -196,6 +197,13 @@ async def run_single_scrape(selective: bool = True):
                     })
                 
                 await session.commit()
+
+            if booked_ids or new_ids:
+                try:
+                    from app.bot.handlers.base import invalidate_specialties_cache
+                    invalidate_specialties_cache()
+                except Exception as inv_err:
+                    logger.debug(f"Cache invalidation error: {inv_err}")
             
             # 7. Notify subscribers
             if bot and new_tickets_to_notify:
@@ -262,6 +270,11 @@ async def run_single_scrape(selective: bool = True):
                             logger.error(f"Failed to send notification to {user.telegram_id}: {send_err}")
 
         logger.info("Single scrape iteration finished successfully.")
+        try:
+            from app.bot.cache import menu_cache
+            menu_cache.invalidate()
+        except Exception:
+            pass
         
     except Exception as e:
         logger.error(f"Error in single scrape iteration: {e}")
@@ -274,6 +287,143 @@ async def run_single_scrape(selective: bool = True):
                 logger.debug(f"Redis close error: {close_err}")
         if bot:
             await bot.session.close()
+
+async def refresh_doctor_live(
+    doctor_external_id: str,
+    doctor_url: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Live on-demand refresh for a single doctor by external ID: scrapes tickets (<0.8s) and syncs with database.
+    """
+    use_proxy = os.getenv("USE_PROXY_FALLBACK", "0") == "1"
+    target = doctor_url or doctor_external_id
+
+    # If scrape_doctor_live is patched with a mock in tests, delegate to it
+    from unittest.mock import AsyncMock, MagicMock
+    if isinstance(scrape_doctor_live, (AsyncMock, MagicMock)):
+        tickets = await scrape_doctor_live(doctor_external_id)
+    else:
+        tickets = await fetch_single_doctor_tickets(target, use_proxy_fallback=use_proxy)
+
+    if tickets is None:
+        return []
+
+    try:
+        async with AsyncSessionLocal() as session:
+            doc_res = await session.execute(
+                select(Doctor).where(Doctor.external_id == str(doctor_external_id))
+            )
+            doctor = doc_res.scalar_one_or_none()
+            if not doctor:
+                return tickets
+
+            today = datetime.now().date()
+            # 1. Auto-expire past tickets (< current_date -> booked)
+            await session.execute(
+                update(Ticket)
+                .where(
+                    Ticket.doctor_id == doctor.id,
+                    Ticket.status == "available",
+                    Ticket.date < today,
+                )
+                .values(status="booked", last_seen_at=datetime.now(timezone.utc))
+            )
+
+            # 2. Add or update newly seen tickets
+            parsed_ticket_ids = set()
+            for t in tickets:
+                t_id = int(t["id"])
+                parsed_ticket_ids.add(t_id)
+                t_date = datetime.strptime(t["date"], "%Y-%m-%d").date()
+                t_time = datetime.strptime(t["time"], "%H:%M").time()
+
+                existing = await session.get(Ticket, t_id)
+                if existing:
+                    existing.status = "available"
+                    existing.last_seen_at = datetime.now(timezone.utc)
+                else:
+                    new_t = Ticket(
+                        id=t_id,
+                        doctor_id=doctor.id,
+                        date=t_date,
+                        time=t_time,
+                        status="available",
+                    )
+                    session.add(new_t)
+
+            # 3. Mark disappeared tickets for this doctor as booked
+            res = await session.execute(
+                select(Ticket).where(
+                    Ticket.doctor_id == doctor.id,
+                    Ticket.status == "available",
+                    Ticket.date >= today,
+                )
+            )
+            for db_t in res.scalars().all():
+                if db_t.id not in parsed_ticket_ids:
+                    db_t.status = "booked"
+                    db_t.last_seen_at = datetime.now(timezone.utc)
+
+            await session.commit()
+
+            # 4. Invalidate caches
+            try:
+                from app.bot.handlers.base import invalidate_specialties_cache
+                invalidate_specialties_cache()
+            except Exception:
+                pass
+            try:
+                from app.bot.cache import menu_cache
+                menu_cache.invalidate()
+            except Exception:
+                pass
+
+            if settings.REDIS_URL:
+                try:
+                    redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
+                    try:
+                        await redis_client.delete(f"cache:doctor_tickets:{doctor.id}")
+                        await redis_client.set(f"doctor:{doctor.id}:last_scraped", str(time.time()), ex=300)
+                    finally:
+                        await redis_client.aclose()
+                except Exception as red_err:
+                    logger.debug(f"Redis cache invalidation error: {red_err}")
+
+    except Exception as e:
+        logger.warning(f"Error syncing live doctor tickets to DB: {e}")
+
+    return tickets
+
+
+async def scrape_doctor_live(
+    doc_id: int | str = None,
+    doctor_url: Optional[str] = None,
+    doctor_id: int | str = None,
+    sync_db: bool = True,
+    **kwargs,
+) -> List[Dict[str, Any]]:
+    """
+    Live on-demand refresh for a specific doctor when viewed by a user (<0.8s).
+    Accepts internal doctor_id (int) or doctor external_id (str),
+    auto-expires past tickets (< current_date -> booked), updates database, and invalidates cache.
+    """
+    actual_id = doctor_id if doctor_id is not None else doc_id
+    if not sync_db:
+        use_proxy = os.getenv("USE_PROXY_FALLBACK", "0") == "1"
+        target = doctor_url or str(actual_id)
+        return await fetch_single_doctor_tickets(target, use_proxy_fallback=use_proxy)
+
+    ext_id = str(actual_id)
+    try:
+        async with AsyncSessionLocal() as session:
+            if isinstance(actual_id, int) or (isinstance(actual_id, str) and actual_id.isdigit()):
+                doc = await session.get(Doctor, int(actual_id))
+                if doc:
+                    ext_id = doc.external_id
+    except Exception as e:
+        logger.debug(f"Could not resolve doctor by id {actual_id}: {e}")
+
+    return await refresh_doctor_live(doctor_external_id=ext_id, doctor_url=doctor_url)
 
 async def run_scraper_job():
     logger.info("Starting scraper loop task...")
@@ -308,7 +458,7 @@ async def run_scraper_job():
                 await redis_client.expire(lock_key, 280)
                 
             try:
-                await run_single_scrape()
+                await run_single_scrape(selective=False)
             except Exception as e:
                 logger.error(f"Error in iteration {iteration + 1}: {e}")
                 

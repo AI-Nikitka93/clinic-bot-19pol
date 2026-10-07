@@ -404,5 +404,198 @@ async def test_past_tickets_filtered_and_expired():
     await engine.dispose()
 
 
+# --- 5. Concurrent Scraper & Live Doctor Refresh Tests ---
+import asyncio
+from datetime import datetime, date, time, timedelta, timezone
+from app.scraper.parser import scrape_doctor_live, _scrape_data
+import app.scraper.parser
+from app.scraper.tasks import refresh_doctor_live
+
+@pytest.mark.asyncio
+async def test_concurrent_scraper_specialties_and_doctors():
+    """
+    Verify that _scrape_data queries all specialties concurrently
+    and queries all doctors' tickets concurrently.
+    """
+    html_specs = """
+    <html><body>
+        <a href="Job/SelectJob?jobId=1">Терапевт</a>
+        <a href="Job/SelectJob?jobId=2">Хирург</a>
+    </body></html>
+    """
+    html_docs_spec1 = """
+    <html><body>
+        <a href="Doctor/SelectDoctor?doctorId=101">Иванов И.И.</a>
+        <a href="Doctor/SelectDoctor?doctorId=102">Петров П.П.</a>
+    </body></html>
+    """
+    html_docs_spec2 = """
+    <html><body>
+        <a href="Doctor/SelectDoctor?doctorId=201">Сидоров С.С.</a>
+        <a href="Doctor/SelectDoctor?doctorId=202">Кузнецов К.К.</a>
+    </body></html>
+    """
+    html_tickets = """
+    <html><body>
+        <h2>Октябрь 2026</h2>
+        <div class="ticket"><div class="ticket-daynumber">15</div><a onclick="orderTicket(9999)">14:30</a></div>
+    </body></html>
+    """
+
+    active_spec_calls = 0
+    max_spec_concurrency = 0
+    active_doc_calls = 0
+    max_doc_concurrency = 0
+
+    orig_get_doctors = app.scraper.parser.get_doctors_for_specialty
+    orig_get_tickets = app.scraper.parser.get_tickets_for_doctor
+
+    async def tracked_get_doctors(client, url):
+        nonlocal active_spec_calls, max_spec_concurrency
+        active_spec_calls += 1
+        max_spec_concurrency = max(max_spec_concurrency, active_spec_calls)
+        await asyncio.sleep(0.02)
+        try:
+            return await orig_get_doctors(client, url)
+        finally:
+            active_spec_calls -= 1
+
+    async def tracked_get_tickets(client, url):
+        nonlocal active_doc_calls, max_doc_concurrency
+        active_doc_calls += 1
+        max_doc_concurrency = max(max_doc_concurrency, active_doc_calls)
+        await asyncio.sleep(0.02)
+        try:
+            return await orig_get_tickets(client, url)
+        finally:
+            active_doc_calls -= 1
+
+    with respx.mock:
+        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text=html_specs))
+        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=1").mock(return_value=httpx.Response(200, text=html_docs_spec1))
+        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=2").mock(return_value=httpx.Response(200, text=html_docs_spec2))
+        respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=\d+.*")).mock(return_value=httpx.Response(200, text=html_tickets))
+
+        with patch("app.scraper.parser.get_doctors_for_specialty", side_effect=tracked_get_doctors), \
+             patch("app.scraper.parser.get_tickets_for_doctor", side_effect=tracked_get_tickets):
+
+            async with httpx.AsyncClient() as client:
+                sem = asyncio.Semaphore(10)
+                state = await _scrape_data(client, target_ids_set=None, sem=sem)
+
+    # 1. Concurrency verification: both specialties and multiple doctors were queried concurrently
+    assert max_spec_concurrency > 1, f"Expected concurrent specialty queries, got max concurrency {max_spec_concurrency}"
+    assert max_doc_concurrency > 1, f"Expected concurrent doctor queries, got max concurrency {max_doc_concurrency}"
+
+    # 2. Result verification: all specialties and doctors are present
+    assert "Терапевт" in state
+    assert "Хирург" in state
+    assert "Иванов И.И." in state["Терапевт"]["doctors"]
+    assert "Петров П.П." in state["Терапевт"]["doctors"]
+    assert "Сидоров С.С." in state["Хирург"]["doctors"]
+    assert "Кузнецов К.К." in state["Хирург"]["doctors"]
+
+
+@pytest.mark.asyncio
+async def test_scrape_doctor_live_direct_and_failover():
+    """
+    Verify scrape_doctor_live direct scraping and failover on 403 Forbidden.
+    """
+    html_tickets = """
+    <html><body>
+        <h2>Октябрь 2026</h2>
+        <div class="ticket"><div class="ticket-daynumber">20</div><a onclick="orderTicket(5555)">11:15</a></div>
+    </body></html>
+    """
+
+    # A: Direct successful scrape
+    with respx.mock:
+        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text="<html><body></body></html>"))
+        respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=101.*")).mock(return_value=httpx.Response(200, text=html_tickets))
+
+        tickets = await scrape_doctor_live(doctor_id="101")
+        assert len(tickets) > 0
+        assert tickets[0]["id"] == "5555"
+        assert tickets[0]["time"] == "11:15"
+
+    # B: Direct 403 Forbidden failover to proxy
+    from app.scraper.parser import proxy_manager
+    with patch.object(proxy_manager, "get_proxies", new_callable=AsyncMock) as mock_get_proxies:
+        mock_get_proxies.return_value = ["http://live-proxy:8080"]
+
+        call_count = 0
+        async def mock_get(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            resp = MagicMock()
+            if call_count == 1:
+                # Direct check returns 403
+                resp.status_code = 403
+            else:
+                resp.status_code = 200
+                resp.text = html_tickets
+            return resp
+
+        with patch("httpx.AsyncClient.get", side_effect=mock_get):
+            tickets = await scrape_doctor_live(doctor_id="101")
+            assert len(tickets) > 0
+            assert tickets[0]["id"] == "5555"
+            mock_get_proxies.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_live_single_doctor_refresh_in_db():
+    """
+    Verify refresh_doctor_live updates doctor tickets in database and expires vanished tickets.
+    """
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+        today = datetime.now().date()
+        async with session_factory() as session:
+            src = Source(id=1, name="19-я поликлиника", base_url="http://test")
+            spec = Specialty(id=1, source_id=1, external_id="s1", name="Терапевт")
+            doc = Doctor(id=1, specialty_id=1, external_id="doc101", full_name="Иванов И.И.")
+            old_ticket = Ticket(id=8888, doctor_id=1, date=today + timedelta(days=1), time=time(10, 0), status="available")
+            session.add_all([src, spec, doc, old_ticket])
+            await session.commit()
+
+        mock_scraped_tickets = [
+            {"id": "9999", "date": (today + timedelta(days=2)).strftime("%Y-%m-%d"), "time": "12:00"}
+        ]
+
+        with patch("app.scraper.tasks.AsyncSessionLocal", new=session_factory), \
+             patch("app.scraper.tasks.fetch_single_doctor_tickets", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_scraped_tickets
+
+            # 1. Test live refresh via refresh_doctor_live
+            res = await refresh_doctor_live("doc101")
+            assert len(res) == 1
+            assert res[0]["id"] == "9999"
+
+            async with session_factory() as session:
+                # New ticket added and available
+                t_new = await session.get(Ticket, 9999)
+                assert t_new is not None
+                assert t_new.status == "available"
+
+                # Old ticket not in fresh scrape -> booked
+                t_old = await session.get(Ticket, 8888)
+                assert t_old is not None
+                assert t_old.status == "booked"
+
+            # 2. Test live refresh via tasks.scrape_doctor_live (using internal id)
+            from app.scraper.tasks import scrape_doctor_live as tasks_scrape_doctor_live
+            res2 = await tasks_scrape_doctor_live(doc_id=1)
+            assert len(res2) == 1
+            assert res2[0]["id"] == "9999"
+    finally:
+        await engine.dispose()
+
+
+
 
 

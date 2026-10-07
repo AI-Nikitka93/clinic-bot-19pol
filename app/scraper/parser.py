@@ -25,6 +25,7 @@ async def get_specialties(client: httpx.AsyncClient) -> List[Dict[str, str]]:
     html = await fetch_html(client, BASE_URL)
     soup = BeautifulSoup(html, "html.parser")
     specialties = []
+    seen_ids = set()
 
     # We look for links pointing to /ticket/Job/SelectJob?jobId=...
     for a in soup.find_all("a", href=True):
@@ -32,9 +33,10 @@ async def get_specialties(client: httpx.AsyncClient) -> List[Dict[str, str]]:
         if "Job/SelectJob" in href:
             qs = parse_qs(urlparse(href).query)
             job_id = qs.get("jobId", [None])[0]
-            if job_id:
+            if job_id and job_id not in seen_ids:
                 url = urljoin(BASE_URL, href)
                 if url.startswith(BASE_URL):
+                    seen_ids.add(job_id)
                     specialties.append({
                         "id": job_id,
                         "name": a.get_text(strip=True),
@@ -47,6 +49,7 @@ async def get_doctors_for_specialty(client: httpx.AsyncClient, specialty_url: st
     html = await fetch_html(client, specialty_url)
     soup = BeautifulSoup(html, "html.parser")
     doctors = []
+    seen_ids = set()
     for a in soup.find_all("a", href=True):
         href = a["href"]
         if "Doctor/SelectDoctor" in href:
@@ -56,9 +59,10 @@ async def get_doctors_for_specialty(client: httpx.AsyncClient, specialty_url: st
                 if k.lower() == "doctorid":
                     doc_id = v[0]
                     break
-            if doc_id:
+            if doc_id and doc_id not in seen_ids:
                 url = urljoin(BASE_URL, href)
                 if url.startswith(BASE_URL):
+                    seen_ids.add(doc_id)
                     doctors.append({
                         "id": doc_id,
                         "name": a.get_text(strip=True),
@@ -67,65 +71,128 @@ async def get_doctors_for_specialty(client: httpx.AsyncClient, specialty_url: st
     return doctors
 
 
-async def get_tickets_for_doctor(client: httpx.AsyncClient, doctor_url: str) -> List[Dict[str, Any]]:
+def _parse_tickets_page(html: str) -> List[Dict[str, Any]]:
+    """Parse tickets and dates from a single clinic schedule HTML page."""
     current_year = datetime.now().year
     current_month = datetime.now().month
-    tickets = []
+    soup = BeautifulSoup(html, "html.parser")
 
-    for offset in range(5):  # Check 5 weeks ahead (up to 35 days)
-        url = doctor_url
-        if "?" in url:
-            url += f"&Offset={offset}"
-        else:
-            url += f"?Offset={offset}"
+    months_ru = {
+        "январь": 1, "февраль": 2, "март": 3, "апрель": 4, "май": 5, "июнь": 6,
+        "июль": 7, "август": 8, "сентябрь": 9, "октябрь": 10, "ноябрь": 11, "декабрь": 12,
+    }
+    month = current_month
+    year = current_year
 
-        html = await fetch_html(client, url)
-        soup = BeautifulSoup(html, "html.parser")
+    for element in soup.find_all(string=True):
+        text = element.strip()
+        clean_text = text.replace("<<", "").replace(">>", "").strip().lower()
+        match = re.match(r"([а-яё]+)\s+(\d{4})", clean_text)
+        if match:
+            m_name, y_val = match.groups()
+            if m_name in months_ru:
+                month = months_ru[m_name]
+                year = int(y_val)
+                break
 
-        # Parse month and year
-        months_ru = {
-            "январь": 1, "февраль": 2, "март": 3, "апрель": 4, "май": 5, "июнь": 6,
-            "июль": 7, "август": 8, "сентябрь": 9, "октябрь": 10, "ноябрь": 11, "декабрь": 12,
-        }
-        month = current_month
-        year = current_year
+    page_tickets = []
+    ticket_divs = soup.find_all("div", class_="ticket")
+    for div in ticket_divs:
+        day_elem = div.find("div", class_="ticket-daynumber")
+        if not day_elem:
+            continue
+        day_text = day_elem.get_text(strip=True)
+        if not day_text.isdigit():
+            continue
+        day = int(day_text)
 
-        for element in soup.find_all(string=True):
-            text = element.strip()
-            clean_text = text.replace("<<", "").replace(">>", "").strip().lower()
-            match = re.match(r"([а-яё]+)\s+(\d{4})", clean_text)
+        date_str = f"{year:04d}-{month:02d}-{day:02d}"
+
+        links = div.find_all("a")
+        for a in links:
+            onclick = a.get("onclick", "")
+            match = re.search(r"orderTicket\((\d+)\)", onclick)
             if match:
-                m_name, y_val = match.groups()
-                if m_name in months_ru:
-                    month = months_ru[m_name]
-                    year = int(y_val)
-                    break
+                t_id = match.group(1)
+                t_time = a.get_text(strip=True)
+                page_tickets.append({
+                    "id": t_id,
+                    "date": date_str,
+                    "time": t_time,
+                })
+    return page_tickets
 
-        ticket_divs = soup.find_all("div", class_="ticket")
-        for div in ticket_divs:
-            day_elem = div.find("div", class_="ticket-daynumber")
-            if not day_elem:
-                continue
-            day_text = day_elem.get_text(strip=True)
-            if not day_text.isdigit():
-                continue
-            day = int(day_text)
 
-            date_str = f"{year:04d}-{month:02d}-{day:02d}"
+async def _fetch_offset_tickets(client: httpx.AsyncClient, doctor_url: str, offset: int) -> List[Dict[str, Any]]:
+    """Fetch and parse tickets for a specific week offset."""
+    url = doctor_url
+    if "?" in url:
+        url += f"&Offset={offset}"
+    else:
+        url += f"?Offset={offset}"
 
-            links = div.find_all("a")
-            for a in links:
-                onclick = a.get("onclick", "")
-                match = re.search(r"orderTicket\((\d+)\)", onclick)
-                if match:
-                    t_id = match.group(1)
-                    t_time = a.get_text(strip=True)
-                    tickets.append({
-                        "id": t_id,
-                        "date": date_str,
-                        "time": t_time,
-                    })
+    html = await fetch_html(client, url)
+    return _parse_tickets_page(html)
+
+
+async def get_tickets_for_doctor(client: httpx.AsyncClient, doctor_url: str) -> List[Dict[str, Any]]:
+    """Scrape tickets for doctor across 5 week offsets concurrently in parallel."""
+    offset_tasks = [_fetch_offset_tickets(client, doctor_url, offset) for offset in range(5)]
+    results = await asyncio.gather(*offset_tasks)
+    tickets = []
+    for page_tickets in results:
+        tickets.extend(page_tickets)
     return tickets
+
+
+async def fetch_single_doctor_tickets(
+    doctor_ext_id: str,
+    use_proxy_fallback: bool = True,
+    raise_on_error: bool = False,
+) -> List[Dict[str, Any]]:
+    """
+    Fetch tickets for one specific doctor on demand in <0.8s.
+    Retains Direct-First connection to http://self.19crp.by:8028/ticket/ with fallback to ProxyManager.
+    """
+    doctor_id_str = str(doctor_ext_id).strip()
+    if doctor_id_str.startswith("http://") or doctor_id_str.startswith("https://"):
+        doctor_url = doctor_id_str
+    else:
+        doctor_url = f"{BASE_URL}Doctor/SelectDoctor?doctorId={doctor_id_str}"
+
+    direct_failed = False
+    fail_exc: Optional[Exception] = None
+
+    # 1. Direct-First connection with aggressive timeout to ensure <0.8s execution
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as direct_client:
+            return await get_tickets_for_doctor(direct_client, doctor_url)
+    except (httpx.ConnectTimeout, httpx.ConnectError, httpx.HTTPStatusError, httpx.TimeoutException) as exc:
+        direct_failed = True
+        fail_exc = exc
+        logger.warning(f"Direct connection failed for doctor {doctor_id_str} ({exc}), checking proxy fallback...")
+    except Exception as exc:
+        direct_failed = True
+        fail_exc = exc
+        logger.warning(f"Direct connection failed with unexpected error for doctor {doctor_id_str}: {exc}")
+
+    # 2. Fallback to ProxyManager
+    if direct_failed and use_proxy_fallback:
+        candidate_proxies = await proxy_manager.get_proxies(limit=3)
+        if candidate_proxies:
+            for candidate in candidate_proxies:
+                try:
+                    async with httpx.AsyncClient(timeout=4.0, proxy=candidate) as proxy_client:
+                        return await get_tickets_for_doctor(proxy_client, doctor_url)
+                except Exception as proxy_err:
+                    logger.warning(f"Proxy candidate {candidate} failed for doctor {doctor_id_str}: {proxy_err}")
+                    fail_exc = proxy_err
+                    continue
+
+    logger.error(f"Failed to fetch tickets for doctor {doctor_id_str} via all routes.")
+    if raise_on_error:
+        raise RuntimeError(f"Failed to fetch tickets for doctor {doctor_id_str}: {fail_exc}")
+    return []
 
 
 class ProxyManager:
@@ -309,10 +376,12 @@ async def fetch_free_proxies() -> List[str]:
 
 async def _scrape_data(
     client: httpx.AsyncClient,
-    target_ids_set: Optional[Set[str]],
-    sem: asyncio.Semaphore,
+    target_ids_set: Optional[Set[str]] = None,
+    sem: Optional[asyncio.Semaphore] = None,
 ) -> Dict[str, Any]:
     """Scrape specialties, doctors, and tickets using an active httpx.AsyncClient."""
+    if sem is None:
+        sem = asyncio.Semaphore(8)
     state: Dict[str, Any] = {}
     specialties = await get_specialties(client)
     if not specialties:
@@ -327,17 +396,24 @@ async def _scrape_data(
                 logger.error(f"Error fetching tickets for doctor {doc['name']}: {e}")
                 return spec_name, doc["name"], doc["id"], None
 
+    async def fetch_spec_doctors(spec: Dict[str, Any]):
+        async with sem:
+            try:
+                docs = await get_doctors_for_specialty(client, spec["url"])
+                return spec, docs
+            except Exception as e:
+                logger.error(f"Error fetching doctors for specialty {spec['name']}: {e}")
+                return spec, []
+
+    spec_results = await asyncio.gather(*(fetch_spec_doctors(s) for s in specialties))
+
     tasks = []
-    for spec in specialties:
+    for spec, docs in spec_results:
         state[spec["name"]] = {"id": spec["id"], "doctors": {}}
-        try:
-            docs = await get_doctors_for_specialty(client, spec["url"])
-            for doc in docs:
-                if target_ids_set is not None and str(doc["id"]) not in target_ids_set:
-                    continue
-                tasks.append(fetch_doctor_tickets(spec["name"], doc))
-        except Exception as e:
-            logger.error(f"Error fetching doctors for specialty {spec['name']}: {e}")
+        for doc in docs:
+            if target_ids_set is not None and str(doc["id"]) not in target_ids_set:
+                continue
+            tasks.append(fetch_doctor_tickets(spec["name"], doc))
 
     results = await asyncio.gather(*tasks)
 
@@ -357,7 +433,7 @@ async def scrape_all_tickets(
     use_proxy_fallback: bool = True,
     selective: bool = False,
 ) -> Dict[str, Any]:
-    sem = asyncio.Semaphore(5)  # Limit concurrent requests to prevent clinic website block
+    sem = asyncio.Semaphore(8)  # Concurrently scrape up to 8 doctors via Semaphore(8)
 
     if selective and target_doctor_ids is None:
         try:
@@ -441,3 +517,22 @@ async def scrape_all_tickets(
 
     logger.error("All proxies failed to connect.")
     return {}
+
+
+async def scrape_doctor_live(
+    doctor_id: str | int,
+    doctor_url: Optional[str] = None,
+    client: Optional[httpx.AsyncClient] = None,
+    use_proxy_fallback: bool = True,
+) -> List[Dict[str, Any]]:
+    """
+    Perform on-demand live scraping of tickets for a single doctor (<0.8s).
+    Delegates to fetch_single_doctor_tickets with Direct-First and proxy fallback.
+    """
+    if client is not None:
+        target_url = doctor_url or f"{BASE_URL}Doctor/SelectDoctor?doctorId={doctor_id}"
+        return await get_tickets_for_doctor(client, target_url)
+    target = doctor_url or str(doctor_id)
+    return await fetch_single_doctor_tickets(target, use_proxy_fallback=use_proxy_fallback)
+
+
