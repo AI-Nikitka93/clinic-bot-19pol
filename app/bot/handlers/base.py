@@ -46,11 +46,6 @@ async def _get_specialties_with_tickets():
         result = await session.execute(
             select(Specialty)
             .join(Doctor, Doctor.specialty_id == Specialty.id)
-            .join(Ticket, Ticket.doctor_id == Doctor.id)
-            .where(
-                Ticket.status == "available",
-                Ticket.date >= func.current_date()
-            )
             .distinct()
             .order_by(Specialty.name)
         )
@@ -201,18 +196,12 @@ async def process_view_specialty(callback: types.CallbackQuery):
 
         result = await session.execute(
             select(Doctor)
-            .join(Ticket)
-            .where(
-                Doctor.specialty_id == spec_id,
-                Ticket.status == "available",
-                Ticket.date >= func.current_date()
-            )
-            .distinct()
+            .where(Doctor.specialty_id == spec_id)
             .order_by(Doctor.full_name)
         )
         doctors = result.scalars().all()
         if not doctors:
-            await callback.message.edit_text(f"Свободных талонов по направлению «{specialty.name}» уже нет.")
+            await callback.message.edit_text(f"Врачей по направлению «{specialty.name}» не найдено.")
             return
 
         await callback.message.edit_text(

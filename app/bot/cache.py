@@ -54,9 +54,7 @@ async def get_cached_view_specialties_kb(session: AsyncSession, ttl: float = 60.
 
     result = await session.execute(
         select(Specialty)
-        .join(Doctor)
-        .join(Ticket)
-        .where(Ticket.status == "available", Ticket.date >= func.current_date())
+        .join(Doctor, Doctor.specialty_id == Specialty.id)
         .distinct()
         .order_by(Specialty.name)
     )
@@ -71,7 +69,7 @@ async def get_cached_view_specialties_kb(session: AsyncSession, ttl: float = 60.
 async def get_cached_view_doctors_kb(session: AsyncSession, specialty_id: int, ttl: float = 60.0) -> Optional[InlineKeyboardMarkup]:
     """
     Generate or retrieve from in-memory cache the doctors selection keyboard for a specialty.
-    Uses index queries on Doctor (specialty_id) and Ticket (doctor_id, status, date).
+    Uses index queries on Doctor (specialty_id).
     """
     cache_key = f"menu:view_doctors:{specialty_id}"
     cached = menu_cache.get(cache_key)
@@ -80,13 +78,7 @@ async def get_cached_view_doctors_kb(session: AsyncSession, specialty_id: int, t
 
     result = await session.execute(
         select(Doctor)
-        .join(Ticket)
-        .where(
-            Doctor.specialty_id == specialty_id,
-            Ticket.status == "available",
-            Ticket.date >= func.current_date()
-        )
-        .distinct()
+        .where(Doctor.specialty_id == specialty_id)
         .order_by(Doctor.full_name)
     )
     doctors = result.scalars().all()
