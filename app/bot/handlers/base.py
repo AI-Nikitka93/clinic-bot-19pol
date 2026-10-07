@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.core.database import AsyncSessionLocal
-from app.models.models import User, Ticket, Doctor, Specialty
+from app.models.models import User, Ticket, Doctor, Specialty, Subscription
 from app.bot.keyboards import (
     get_main_menu_kb,
     get_view_single_doctor_kb,
@@ -37,26 +37,46 @@ async def _get_specialties_with_tickets():
     """
     Serve specialties from in-memory cache immediately (<1ms) if valid and non-empty.
     If cache miss, execute optimized query, update cache, and return.
+    Includes all specialties of the clinic with active ticket counts attached.
     """
     now = time.time()
     if _specialties_cache["data"] and now < _specialties_cache["expires_at"]:
         return _specialties_cache["data"]
 
     async with AsyncSessionLocal() as session:
+        # 1. Fetch all specialties
         result = await session.execute(
-            select(Specialty)
-            .join(Doctor, Doctor.specialty_id == Specialty.id)
-            .distinct()
-            .order_by(Specialty.name)
+            select(Specialty).order_by(Specialty.name)
         )
-        specialties = list(result.scalars().all())
-        if specialties:
-            _specialties_cache["data"] = specialties
+        all_specialties = list(result.scalars().all())
+
+        # 2. Fetch available ticket counts per specialty
+        counts_res = await session.execute(
+            select(Doctor.specialty_id, func.count(Ticket.id))
+            .join(Ticket, Ticket.doctor_id == Doctor.id)
+            .where(
+                Ticket.status == "available",
+                Ticket.date >= func.current_date()
+            )
+            .group_by(Doctor.specialty_id)
+        )
+        counts_map = dict(counts_res.all())
+
+        for sp in all_specialties:
+            sp.ticket_count = counts_map.get(sp.id, 0)
+
+        # Sort: specialties with available tickets first (descending count), then alphabetically
+        all_specialties.sort(
+            key=lambda s: (0 if getattr(s, "ticket_count", 0) > 0 else 1, -getattr(s, "ticket_count", 0), s.name)
+        )
+
+        if all_specialties:
+            _specialties_cache["data"] = all_specialties
             _specialties_cache["expires_at"] = now + SPECIALTIES_CACHE_TTL
         else:
             _specialties_cache["data"] = None
             _specialties_cache["expires_at"] = 0.0
-        return specialties
+        return all_specialties
 
 
 _doctor_live_scrape_cooldown: dict[int, float] = {}
@@ -157,7 +177,7 @@ async def menu_subscriptions(message: types.Message, state: FSMContext):
     await list_subscriptions(message)
 
 
-@router.message(F.text == "📅 Свободные талоны")
+@router.message(F.text.in_({"📅 Свободные талоны", "📅 Свободные талоны онлайн"}))
 async def menu_tickets(message: types.Message, state: FSMContext):
     await state.clear()
     specialties = await _get_specialties_with_tickets()
@@ -194,6 +214,37 @@ async def process_view_specialty(callback: types.CallbackQuery):
             await callback.answer("Направление не найдено.")
             return
 
+        # Check count of available tickets for this specialty
+        tickets_count_res = await session.execute(
+            select(func.count(Ticket.id))
+            .join(Doctor, Ticket.doctor_id == Doctor.id)
+            .where(
+                Doctor.specialty_id == spec_id,
+                Ticket.status == "available",
+                Ticket.date >= func.current_date()
+            )
+        )
+        t_count = tickets_count_res.scalar() or 0
+        if t_count == 0:
+            # Paused online booking: show emergency notice with resume watcher button
+            from aiogram.utils.keyboard import InlineKeyboardBuilder
+            builder = InlineKeyboardBuilder()
+            builder.button(text="🔔 Уведомить, когда появятся талоны онлайн", callback_data=f"watch_spec_{spec_id}")
+            builder.button(text="🔙 К выбору направлений", callback_data="viewspec_back")
+            builder.adjust(1)
+
+            msg_text = (
+                f"⚠️ <b>{specialty.name}</b>\n\n"
+                "Поликлиника временно приостановила интернет-запись к специалистам этого профиля.\n\n"
+                "📞 <b>Прием ведется по живой очереди либо запись доступна по телефонам стола справок:</b>\n"
+                "• 8 (017) 352-65-81\n"
+                "• 8 (017) 355-65-82\n"
+                "• 8 (025) 501-30-85\n\n"
+                "Вы можете нажать кнопку ниже, чтобы бот уведомил вас в ту же секунду, когда интернет-запись снова откроется!"
+            )
+            await callback.message.edit_text(msg_text, reply_markup=builder.as_markup(), parse_mode="HTML")
+            return
+
         result = await session.execute(
             select(Doctor)
             .where(Doctor.specialty_id == spec_id)
@@ -209,6 +260,109 @@ async def process_view_specialty(callback: types.CallbackQuery):
             reply_markup=get_view_doctors_kb(spec_id, doctors),
             parse_mode="HTML"
         )
+
+
+@router.callback_query(F.data.startswith("watch_spec_"))
+async def process_watch_specialty(callback: types.CallbackQuery):
+    spec_id = int(callback.data.split("_")[2])
+    async with AsyncSessionLocal() as session:
+        user_res = await session.execute(select(User).where(User.telegram_id == callback.from_user.id))
+        user = user_res.scalar_one_or_none()
+        if not user:
+            user = User(telegram_id=callback.from_user.id, username=callback.from_user.username)
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+
+        spec = await session.get(Specialty, spec_id)
+        if not spec:
+            await callback.answer("Специальность не найдена.")
+            return
+
+        sub_res = await session.execute(
+            select(Subscription).where(
+                Subscription.user_id == user.id,
+                Subscription.specialty_id == spec_id,
+                Subscription.doctor_id.is_(None)
+            )
+        )
+        existing_sub = sub_res.scalar_one_or_none()
+        if not existing_sub:
+            new_sub = Subscription(
+                user_id=user.id,
+                source_id=spec.source_id,
+                specialty_id=spec_id,
+                doctor_id=None
+            )
+            session.add(new_sub)
+            await session.commit()
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔙 К выбору направлений", callback_data="viewspec_back")
+    builder.adjust(1)
+
+    await callback.message.edit_text(
+        f"✅ <b>Сторож возобновления активирован!</b>\n\n"
+        f"Вы успешно подписались на возобновление интернет-записи по направлению «{spec.name}».\n\n"
+        f"Как только поликлиника откроет талоны онлайн, бот мгновенно пришлет вам уведомление со ссылкой на запись!",
+        reply_markup=builder.as_markup(),
+        parse_mode="HTML"
+    )
+    await callback.answer("Подписка сохранена!")
+
+
+@router.callback_query(F.data.startswith("watch_doc_"))
+async def process_watch_doctor(callback: types.CallbackQuery):
+    doc_id = int(callback.data.split("_")[2])
+    async with AsyncSessionLocal() as session:
+        user_res = await session.execute(select(User).where(User.telegram_id == callback.from_user.id))
+        user = user_res.scalar_one_or_none()
+        if not user:
+            user = User(telegram_id=callback.from_user.id, username=callback.from_user.username)
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+
+        doc_res = await session.execute(
+            select(Doctor).where(Doctor.id == doc_id).options(selectinload(Doctor.specialty))
+        )
+        doctor = doc_res.scalar_one_or_none()
+        if not doctor:
+            await callback.answer("Врач не найден.")
+            return
+
+        sub_res = await session.execute(
+            select(Subscription).where(
+                Subscription.user_id == user.id,
+                Subscription.doctor_id == doc_id
+            )
+        )
+        existing_sub = sub_res.scalar_one_or_none()
+        if not existing_sub:
+            new_sub = Subscription(
+                user_id=user.id,
+                source_id=doctor.specialty.source_id if doctor.specialty else 1,
+                specialty_id=doctor.specialty_id,
+                doctor_id=doctor.id
+            )
+            session.add(new_sub)
+            await session.commit()
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔙 К выбору врачей", callback_data=f"viewspec_{doctor.specialty_id}")
+    builder.button(text="🔙 К выбору направлений", callback_data="viewspec_back")
+    builder.adjust(1)
+
+    await callback.message.edit_text(
+        f"✅ <b>Сторож возобновления активирован!</b>\n\n"
+        f"Вы успешно подписались на врача <b>{doctor.full_name}</b>.\n\n"
+        f"Как только появятся свободные талоны, бот мгновенно уведомит вас!",
+        reply_markup=builder.as_markup(),
+        parse_mode="HTML"
+    )
+    await callback.answer("Подписка сохранена!")
 
 
 @router.callback_query(F.data.startswith("viewdoc_"))

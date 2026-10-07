@@ -47,20 +47,36 @@ def get_subscriptions_kb(subscriptions) -> InlineKeyboardMarkup:
 def get_main_menu_kb() -> ReplyKeyboardMarkup:
     kb = [
         [
-            KeyboardButton(text="🩺 Создать подписку"),
-            KeyboardButton(text="📋 Мои подписки")
+            KeyboardButton(text="📅 Свободные талоны онлайн"),
+            KeyboardButton(text="🩺 Создать подписку")
         ],
         [
-            KeyboardButton(text="📅 Свободные талоны"),
-            KeyboardButton(text="⚙️ Настройки")
+            KeyboardButton(text="📋 Мои подписки"),
+            KeyboardButton(text="ℹ️ Как попасть к врачу / Справка")
         ]
     ]
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
 
+main_menu_keyboard = get_main_menu_kb
+
+def format_specialty_button_label(spec_name: str, ticket_count: int = 0) -> str:
+    if ticket_count > 0:
+        return f"🟢 {spec_name} ({ticket_count})"
+
+    lower_name = spec_name.lower()
+    if any(k in lower_name for k in ["хирург", "травматолог"]):
+        return f"🔴 {spec_name} (живая очередь)"
+    elif any(k in lower_name for k in ["невролог", "эндокринолог", "уролог"]):
+        return f"🔴 {spec_name} (по направлению)"
+    else:
+        return f"🔴 {spec_name} (запись по тел. 352-65-81)"
+
 def get_view_specialties_kb(specialties) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for sp in specialties:
-        builder.button(text=sp.name, callback_data=f"viewspec_{sp.id}")
+        count = getattr(sp, "ticket_count", 0)
+        btn_label = format_specialty_button_label(sp.name, count)
+        builder.button(text=btn_label, callback_data=f"viewspec_{sp.id}")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -110,6 +126,9 @@ def get_view_single_doctor_kb(specialty_id: int, current_offset: int, limit: int
     
     append_pagination(builder, current_offset, limit, total_count, doc_id, spec_id, filter_date)
     
+    if total_count == 0 and doc_id:
+        builder.row(InlineKeyboardButton(text="🔔 Уведомить, когда появятся талоны", callback_data=f"watch_doc_{doc_id}"))
+
     builder.row(InlineKeyboardButton(text="🔙 К выбору врачей", callback_data=f"viewspec_{specialty_id}"))
     builder.row(InlineKeyboardButton(text="🔙 К выбору направлений", callback_data="viewspec_back"))
     

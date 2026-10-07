@@ -108,8 +108,8 @@ async def test_full_user_telegram_journey(e2e_db):
             ]
             assert "🩺 Создать подписку" in button_texts
             assert "📋 Мои подписки" in button_texts
-            assert "📅 Свободные талоны" in button_texts
-            assert "⚙️ Настройки" in button_texts
+            assert any("Свободные талоны" in b for b in button_texts)
+            assert "ℹ️ Как попасть к врачу / Справка" in button_texts
 
             # ---------------------------------------------------------------
             # Step B: /help command & message

@@ -3,7 +3,7 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from app.core.config import settings
-from app.bot.handlers import base, subscription
+from app.bot.handlers import base, subscription, info
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -13,6 +13,7 @@ dp = Dispatcher()
 
 dp.include_router(base.router)
 dp.include_router(subscription.router)
+dp.include_router(info.router)
 
 async def set_webhook():
     if settings.WEBHOOK_URL:
