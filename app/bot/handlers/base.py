@@ -121,6 +121,8 @@ async def _maybe_refresh_doctor_live(doc_id: int):
             await scrape_doctor_live(doc_id)
         except Exception as e:
             logger.warning(f"Live on-demand scrape failed for doctor {doc_id}: {e}")
+    else:
+        _doctor_live_scrape_cooldown[doc_id] = time.time()
 
 
 @router.message(CommandStart())
@@ -420,18 +422,23 @@ async def handle_talon_list(callback: types.CallbackQuery, callback_data: TalonL
                     Ticket.date < end_date
                 ])
 
-            count_stmt = select(func.count(Ticket.id)).where(*base_conditions)
-            total_count = await session.scalar(count_stmt) or 0
-
             stmt = (
-                select(Ticket)
+                select(Ticket, func.count(Ticket.id).over().label("total_count"))
                 .where(*base_conditions)
                 .order_by(Ticket.date.asc(), Ticket.time.asc(), Ticket.id.asc())
                 .offset(offset)
                 .limit(limit)
             )
-            result = await session.execute(stmt)
-            tickets = result.scalars().all()
+            ticket_rows = (await session.execute(stmt)).all()
+            if ticket_rows:
+                total_count = ticket_rows[0][1]
+                tickets = [r[0] for r in ticket_rows]
+            else:
+                if offset > 0:
+                    total_count = await session.scalar(select(func.count(Ticket.id)).where(*base_conditions)) or 0
+                else:
+                    total_count = 0
+                tickets = []
 
             text = format_doctor_tickets(doctor, tickets, total_count)
             kb = get_view_single_doctor_kb(
@@ -462,21 +469,25 @@ async def handle_talon_list(callback: types.CallbackQuery, callback_data: TalonL
                 ])
 
             stmt = (
-                select(Ticket)
+                select(Ticket, func.count(Ticket.id).over().label("total_count"))
                 .join(Doctor, Ticket.doctor_id == Doctor.id)
+                .options(selectinload(Ticket.doctor))
                 .where(Doctor.specialty_id == callback_data.spec, *base_conditions)
-            )
-            count_stmt = select(func.count()).select_from(stmt.subquery())
-            total_count = await session.scalar(count_stmt) or 0
-
-            stmt = (
-                stmt.options(selectinload(Ticket.doctor))
                 .order_by(Ticket.date.asc(), Ticket.time.asc(), Ticket.id.asc())
                 .offset(offset)
                 .limit(limit)
             )
-            result = await session.execute(stmt)
-            tickets = result.scalars().all()
+            spec_rows = (await session.execute(stmt)).all()
+            if spec_rows:
+                total_count = spec_rows[0][1]
+                tickets = [r[0] for r in spec_rows]
+            else:
+                if offset > 0:
+                    sub_stmt = select(Ticket).join(Doctor, Ticket.doctor_id == Doctor.id).where(Doctor.specialty_id == callback_data.spec, *base_conditions)
+                    total_count = await session.scalar(select(func.count()).select_from(sub_stmt.subquery())) or 0
+                else:
+                    total_count = 0
+                tickets = []
 
             text = format_specialty_tickets(specialty, tickets, total_count)
             kb = get_view_single_doctor_kb(
