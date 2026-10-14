@@ -1,6 +1,7 @@
-# Version control
+# Version control & repo configs
 .git
 .gitignore
+.gitattributes
 
 # Virtual environments & dependencies
 .venv
@@ -16,15 +17,25 @@ __pycache__
 .pytest_cache
 .mypy_cache
 .ruff_cache
+.coverage
+htmlcov
 
 # Secrets and environment configs
 .env
 .env.*
 .env.example
+.env.local
 .env.vercel
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
 
 # Database files
 *.db*
+*.sqlite*
 
 # Logs & text dumps (preserve requirements.txt for build)
 *.log

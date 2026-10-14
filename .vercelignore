@@ -1,7 +1,55 @@
-.venv/
+# Version control
 .git/
-__pycache__/
+.gitignore
+.gitattributes
+.github/
+
+# Virtual environments & dependencies
+.venv/
+venv/
+env/
 test_install/
+
+# Bytecode & test caches
+__pycache__/
 *.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets and environment configs
 .env
+.env.*
+.env.local
+.env.vercel
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
+
+# Local database & config artifacts
+alembic.ini
+*.db
+*.db*
+*.sqlite
+*.sqlite3
+
+# Platform caches
 .vercel/
+.wrangler/
+pol-proxy/
+
+# Docs, tests & container configs
+tests/
+Docs/
+*.md
+Dockerfile
+docker-compose.yml
+amvera.yml
+*.log

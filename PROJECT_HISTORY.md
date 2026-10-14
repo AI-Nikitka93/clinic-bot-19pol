@@ -33,3 +33,10 @@
 - Files: README.md, LICENSE, CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, .github/ISSUE_TEMPLATE/bug.yml, .github/ISSUE_TEMPLATE/feature.yml, .github/PULL_REQUEST_TEMPLATE.md, PROJECT_HISTORY.md.
 - Verification: File creation verified locally.
 - Status: DONE.
+
+### 2026-10-14 19:41:00 +03:00 — Sovereign GitVerse Packaging & Showcase (P-GITVERSE)
+- Changed: Complete adaptation and deployment to GitVerse (https://gitverse.ru/ai_nikitka93/clinic-bot-19pol). Configured Git LFS and .gitattributes (2GB pool, SSH for 100MB-1GB), generated human-contour README.md showcase in Russian (rule of 1-2 minutes, GitVerse badges, theme-adaptive Mermaid 11.x diagram), machine-contour GIGACODE.md manifest (10 mandatory sections), .gitverse/ community standards (CONTRIBUTING.md, SECURITY.md with 152-FZ compliance, CODE_OF_CONDUCT.md), sovereign CI/CD workflow (.gitverse/workflows/ci.yml with Kaniko rootless build and 28m timeout), hardened ignore files (.gitignore, .dockerignore, .vercelignore), verified Schannel TLS and SSH routing, and provisioned public repository on GitVerse.
+- Files: .gitattributes, .gitverse/CONTRIBUTING.md, .gitverse/SECURITY.md, .gitverse/CODE_OF_CONDUCT.md, .gitverse/workflows/ci.yml, GIGACODE.md, README.md, README.ru.md, README.en.md, .gitignore, .dockerignore, .vercelignore, PROJECT_HISTORY.md.
+- Verification: Blob audit (0 files >100MB), pytest test suite pass (42/42 tests passing in 9.05s), python py_compile syntax validation, GitVerse REST API repo check (HTTP 200), SSH authentication test (ai_nikitka93).
+- Status: DONE.
+
