@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     ADMIN_SECRET: str = "change_me"
     CRON_SECRET: str = "change_me"
     WEBHOOK_SECRET: str = "change_me"
+    CLINIC_BASE_URL: str = "https://talon.by/policlinic/minsk-19crp/order"
+    CLINIC_SLUG: str = "minsk-19crp"
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

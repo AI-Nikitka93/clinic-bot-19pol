@@ -37,7 +37,7 @@ async def test_get_specialties_with_ssrf_protection():
     </body></html>
     """
     with respx.mock:
-        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text=html))
+        respx.get(re.compile(r".*(self\.19crp\.by|talon\.by).*")).mock(return_value=httpx.Response(200, text=html))
         async with httpx.AsyncClient() as client:
             specs = await get_specialties(client)
             assert len(specs) == 1
@@ -271,8 +271,8 @@ async def test_smart_selective_polling_filters_doctors(db_session):
     """
 
     with respx.mock:
-        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text=html_specs))
-        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=1").mock(return_value=httpx.Response(200, text=html_docs))
+        respx.get(re.compile(r".*(self\.19crp\.by|talon\.by/policlinic/minsk-19crp/order$).*")).mock(return_value=httpx.Response(200, text=html_specs))
+        respx.get(re.compile(r".*Job/SelectJob\?jobId=1.*")).mock(return_value=httpx.Response(200, text=html_docs))
 
         # Doctor 1 ("101") route
         route_doc101 = respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=101.*")).mock(
@@ -471,9 +471,9 @@ async def test_concurrent_scraper_specialties_and_doctors():
             active_doc_calls -= 1
 
     with respx.mock:
-        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text=html_specs))
-        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=1").mock(return_value=httpx.Response(200, text=html_docs_spec1))
-        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=2").mock(return_value=httpx.Response(200, text=html_docs_spec2))
+        respx.get(re.compile(r".*(self\.19crp\.by|talon\.by/policlinic/minsk-19crp/order$).*")).mock(return_value=httpx.Response(200, text=html_specs))
+        respx.get(re.compile(r".*Job/SelectJob\?jobId=1.*")).mock(return_value=httpx.Response(200, text=html_docs_spec1))
+        respx.get(re.compile(r".*Job/SelectJob\?jobId=2.*")).mock(return_value=httpx.Response(200, text=html_docs_spec2))
         respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=\d+.*")).mock(return_value=httpx.Response(200, text=html_tickets))
 
         with patch("app.scraper.parser.get_doctors_for_specialty", side_effect=tracked_get_doctors), \
@@ -510,8 +510,8 @@ async def test_scrape_doctor_live_direct_and_failover():
 
     # A: Direct successful scrape
     with respx.mock:
-        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text="<html><body></body></html>"))
-        respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=101.*")).mock(return_value=httpx.Response(200, text=html_tickets))
+        respx.get(re.compile(r".*(Doctor/SelectDoctor\?doctorId=101|order/0/101).*")).mock(return_value=httpx.Response(200, text=html_tickets))
+        respx.get(re.compile(r".*(self\.19crp\.by/ticket/?$|talon\.by/policlinic/minsk-19crp/order/?$)")).mock(return_value=httpx.Response(200, text="<html><body></body></html>"))
 
         tickets = await scrape_doctor_live(doctor_id="101")
         assert len(tickets) > 0

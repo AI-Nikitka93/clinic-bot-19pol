@@ -40,3 +40,9 @@
 - Verification: Blob audit (0 files >100MB), pytest test suite pass (42/42 tests passing in 9.05s), python py_compile syntax validation, GitVerse REST API repo check (HTTP 200), SSH authentication test (ai_nikitka93).
 - Status: DONE.
 
+### 2026-11-15 11:45:00 +03:00 — Migration to Talon.by for 19th Adult Polyclinic (minsk-19crp)
+- Changed: Migrated scraper from defunct self-hosted portal (http://self.19crp.by:8028/ticket/) to Talon.by (https://talon.by/policlinic/minsk-19crp/order). Implemented SSR parsing for Talon.by HTML structure (specialties, doctors, rooms, dates, available tickets, register_office filtering), retained backward compatibility for legacy format, updated booking deep-links across bot and notifications, updated bot info text, and updated all test mocks to support Talon.by and regex routes.
+- Files: app/core/config.py, app/scraper/parser.py, app/scraper/tasks.py, app/bot/formatters.py, app/bot/handlers/info.py, tests/test_concurrent_scraper.py, tests/test_e2e_dialogue.py, tests/test_qa.py, PROJECT_HISTORY.md.
+- Verification: Live scraping verification against Talon.by (3 specialties, 28 general practitioners, 755 tickets parsed in <2s); full test suite passing with 100% exit code 0 (42/42 tests passed in 8.63s).
+- Status: DONE.
+

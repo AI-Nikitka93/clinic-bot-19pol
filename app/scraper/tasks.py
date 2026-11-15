@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any, Set
@@ -77,10 +78,13 @@ async def run_single_scrape(selective: bool = False):
             result = await session.execute(select(Source).where(Source.name == "19-я поликлиника"))
             source = result.scalar_one_or_none()
             if not source:
-                source = Source(name="19-я поликлиника", base_url="http://self.19crp.by:8028/ticket/")
+                source = Source(name="19-я поликлиника", base_url=settings.CLINIC_BASE_URL)
                 session.add(source)
                 await session.commit()
                 await session.refresh(source)
+            elif source.base_url != settings.CLINIC_BASE_URL:
+                source.base_url = settings.CLINIC_BASE_URL
+                await session.commit()
             
             # 2. Cache Specialties
             result = await session.execute(select(Specialty).where(Specialty.source_id == source.id))
@@ -91,18 +95,67 @@ async def run_single_scrape(selective: bool = False):
             doctors = {d.external_id: d for d in result.scalars().all()}
             
             # Process specialties and doctors
+            spec_by_norm = {
+                s.name.lower().replace("врач-", "").replace("врач ", "").strip(): s 
+                for s in specialties.values()
+            }
+
             for spec_name, spec_data in new_state.items():
                 spec_ext_id = spec_data["id"]
-                if spec_ext_id not in specialties:
+                norm_name = spec_name.lower().replace("врач-", "").replace("врач ", "").strip()
+                
+                if spec_ext_id in specialties:
+                    spec = specialties[spec_ext_id]
+                    if spec.name != spec_name:
+                        spec.name = spec_name
+                elif norm_name in spec_by_norm:
+                    spec = spec_by_norm[norm_name]
+                    spec.external_id = spec_ext_id
+                    spec.name = spec_name
+                    specialties[spec_ext_id] = spec
+                else:
                     spec = Specialty(source_id=source.id, external_id=spec_ext_id, name=spec_name)
                     session.add(spec)
                     await session.flush()
                     specialties[spec_ext_id] = spec
+                    spec_by_norm[norm_name] = spec
                 
+                target_spec_id = specialties[spec_ext_id].id
+
+                # Match doctors by external_id OR by surname within specialty
+                docs_in_spec = [d for d in doctors.values() if d.specialty_id == target_spec_id]
+                surname_to_doc = {}
+                for d in docs_in_spec:
+                    parts = d.full_name.split()
+                    for p in parts:
+                        cleaned = re.sub(r"[^а-яА-ЯёЁa-zA-Z]", "", p)
+                        if len(cleaned) > 2 and not cleaned.lower().startswith("уч"):
+                            surname_to_doc[cleaned.lower()] = d
+                            break
+
                 for doc_name, doc_data in spec_data["doctors"].items():
                     doc_ext_id = doc_data["id"]
-                    if doc_ext_id not in doctors:
-                        doc = Doctor(specialty_id=specialties[spec_ext_id].id, external_id=doc_ext_id, full_name=doc_name)
+                    doc_surname = doc_name.split()[0].lower() if doc_name.split() else ""
+                    
+                    if doc_ext_id in doctors:
+                        doc = doctors[doc_ext_id]
+                        doc.full_name = doc_name
+                        doc.room = doc_data.get("room", "")
+                        doc.specialty_id = target_spec_id
+                    elif doc_surname and doc_surname in surname_to_doc:
+                        doc = surname_to_doc[doc_surname]
+                        doc.external_id = doc_ext_id
+                        doc.full_name = doc_name
+                        doc.room = doc_data.get("room", "")
+                        doc.specialty_id = target_spec_id
+                        doctors[doc_ext_id] = doc
+                    else:
+                        doc = Doctor(
+                            specialty_id=target_spec_id,
+                            external_id=doc_ext_id,
+                            full_name=doc_name,
+                            room=doc_data.get("room", "")
+                        )
                         session.add(doc)
                         await session.flush()
                         doctors[doc_ext_id] = doc
@@ -255,7 +308,8 @@ async def run_single_scrape(selective: bool = False):
                             msg += f"   (и еще {len(doc_tickets) - 20} талонов)\n"
                             break
                             
-                    msg += f"\n🔗 Записаться: http://self.19crp.by:8028/ticket/"
+                    booking_link = f"https://talon.by/policlinic/{settings.CLINIC_SLUG}/order/0/{doc.external_id}" if doc.external_id else settings.CLINIC_BASE_URL
+                    msg += f"\n🔗 Записаться на Talon.by: {booking_link}"
                     
                     for sub, user in subscribers:
                         try:

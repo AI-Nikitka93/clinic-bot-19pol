@@ -1,3 +1,4 @@
+import re
 import pytest
 import pytest_asyncio
 import httpx
@@ -285,18 +286,18 @@ async def test_proxy_manager_fallback():
         )
 
         # 1. Direct request fails with ConnectTimeout, then proxy request succeeds
-        respx.get("http://self.19crp.by:8028/ticket/").mock(
+        respx.get(re.compile(r".*(self\.19crp\.by|talon\.by/policlinic/minsk-19crp/order$).*")).mock(
             side_effect=[
                 httpx.ConnectTimeout("Direct connection to clinic gateway timed out"),
                 httpx.Response(200, text=html_specs),
                 httpx.Response(200, text=html_specs),
             ]
         )
-        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=1").mock(
+        respx.get(re.compile(r".*Job/SelectJob\?jobId=1.*")).mock(
             return_value=httpx.Response(200, text=html_docs)
         )
         for offset in range(5):
-            respx.get(f"http://self.19crp.by:8028/ticket/Doctor/SelectDoctor?doctorId=101&Offset={offset}").mock(
+            respx.get(re.compile(rf".*(doctorId=101|order/\d+/101).*Offset={offset}")).mock(
                 return_value=httpx.Response(200, text=html_tickets if offset == 0 else "<html><body></body></html>")
             )
 
@@ -358,18 +359,18 @@ async def test_proxy_manager_fallback_on_403_forbidden():
         )
 
         # Direct connection returns 403 Forbidden, followed by proxy success
-        respx.get("http://self.19crp.by:8028/ticket/").mock(
+        respx.get(re.compile(r".*(self\.19crp\.by|talon\.by/policlinic/minsk-19crp/order$).*")).mock(
             side_effect=[
                 httpx.Response(403, text="Forbidden - Geoblocked"),
                 httpx.Response(200, text=html_specs),
                 httpx.Response(200, text=html_specs),
             ]
         )
-        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=2").mock(
+        respx.get(re.compile(r".*Job/SelectJob\?jobId=2.*")).mock(
             return_value=httpx.Response(200, text=html_docs)
         )
         for offset in range(5):
-            respx.get(f"http://self.19crp.by:8028/ticket/Doctor/SelectDoctor?doctorId=202&Offset={offset}").mock(
+            respx.get(re.compile(rf".*(doctorId=202|order/\d+/202).*Offset={offset}")).mock(
                 return_value=httpx.Response(200, text=html_tickets if offset == 0 else "<html><body></body></html>")
             )
 

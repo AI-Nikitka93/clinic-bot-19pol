@@ -40,14 +40,14 @@ async def test_fetch_single_doctor_tickets_latency_under_800ms():
     """
 
     with respx.mock:
-        respx.get("http://self.19crp.by:8028/ticket/Doctor/SelectDoctor?doctorId=555&Offset=0").mock(
+        respx.get(re.compile(r".*(doctorId=555|order/0/555).*Offset=0")).mock(
             return_value=httpx.Response(200, text=html_tickets_p0)
         )
-        respx.get("http://self.19crp.by:8028/ticket/Doctor/SelectDoctor?doctorId=555&Offset=1").mock(
+        respx.get(re.compile(r".*(doctorId=555|order/0/555).*Offset=1")).mock(
             return_value=httpx.Response(200, text=html_tickets_p1)
         )
         for off in range(2, 5):
-            respx.get(f"http://self.19crp.by:8028/ticket/Doctor/SelectDoctor?doctorId=555&Offset={off}").mock(
+            respx.get(re.compile(rf".*(doctorId=555|order/0/555).*Offset={off}")).mock(
                 return_value=httpx.Response(200, text="<html><body></body></html>")
             )
 
@@ -123,9 +123,9 @@ async def test_scrape_all_tickets_semaphore_8_concurrency():
     """
 
     with respx.mock:
-        respx.get("http://self.19crp.by:8028/ticket/").mock(return_value=httpx.Response(200, text=html_specs))
-        respx.get("http://self.19crp.by:8028/ticket/Job/SelectJob?jobId=1").mock(return_value=httpx.Response(200, text=html_docs))
-        respx.get(re.compile(r".*Doctor/SelectDoctor\?doctorId=\d+.*")).mock(return_value=httpx.Response(200, text=html_tickets))
+        respx.get(re.compile(r".*(self\.19crp\.by|talon\.by/policlinic/minsk-19crp/order$).*")).mock(return_value=httpx.Response(200, text=html_specs))
+        respx.get(re.compile(r".*Job/SelectJob\?jobId=1.*")).mock(return_value=httpx.Response(200, text=html_docs))
+        respx.get(re.compile(r".*(Doctor/SelectDoctor\?doctorId=\d+|order/\d+/\d+).*")).mock(return_value=httpx.Response(200, text=html_tickets))
 
         res = await scrape_all_tickets(selective=False, use_proxy_fallback=False)
         assert "Терапевт" in res

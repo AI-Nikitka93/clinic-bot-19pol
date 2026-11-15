@@ -19,7 +19,7 @@ RECOMMENDED PROJECT SHAPE
 - Admin & Observability: SQLAdmin с защищенной сессионной авторизацией, метриками здоровья контуров и аудитом рассылок.
 
 ASSUMPTIONS / NEEDS CONFIRMATION
-- Портал поликлиники `http://self.19crp.by:8028/ticket/` сохраняет текущую структуру маршрутизации (`Job/SelectJob`, `Doctor/SelectDoctor`, пагинация `Offset=0..4`).
+- Портал поликлиники перешел на Talon.by (`https://talon.by/policlinic/minsk-19crp/order`), с сохранением обратной совместимости парсера со старыми тестовыми фикстурами `self.19crp.by`.
 - Cloudflare WARP / Wireproxy или динамический OpenVPN-конфиг предоставляют валидный IP-адрес для обхода региональной блокировки внешнего шлюза.
 - Объем бесплатных квот Neon PostgreSQL и Upstash Redis достаточен для обслуживания нескольких тысяч активных подписок и непрерывного diff-кеширования.
 
