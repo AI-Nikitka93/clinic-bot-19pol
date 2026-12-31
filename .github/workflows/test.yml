@@ -19,7 +19,11 @@ jobs:
       run: uv python install 3.12
       
     - name: Install dependencies
-      run: uv sync
+      run: uv sync --extra test
       
     - name: Run tests
-      run: uv run pytest test_qa.py -v
+      env:
+        DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+        BOT_TOKEN: "123456789:AAH_DUMMY_TEST_TOKEN_FOR_CI_0000000"
+        REDIS_URL: ""
+      run: uv run pytest tests/test_qa.py -v
